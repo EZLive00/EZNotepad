@@ -2084,8 +2084,12 @@ body.resizing-v { cursor: row-resize; user-select: none; }
 /* 悬停把整块铺一层极淡的底：手柄指哪一块，眼睛能直接对上一整行。
    用 color-mix 而不是 --bg-hover —— 后者是按钮的灰，铺在正文上太重；
    4% 前景色在浅色下是淡灰、深色下是淡白，两边强度正好对称。
-   块选中态（.w-sel）写在后面，同权重后者胜，悬停不会盖掉选中色。 */
-.wysiwyg .w-block:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); border-radius: 4px; }
+   块选中态（.w-sel）写在后面，同权重后者胜，悬停不会盖掉选中色。
+   ⛔ 表格块（.w-table）必须排除：它铺满一整块（min-width: 100%），
+   这层淡底一上就是「整张表发灰」，看着像被禁用/被选中。表格的指向感
+   由单元格自己的 1px 描边给（见下面「表格：编辑态」那一组）。
+   ⛔ 别改成只给 td/th 加透明底去压 —— 那压不住块本身的 background。 */
+.wysiwyg .w-block:hover:not(.w-table) { background: color-mix(in srgb, var(--fg) 4%, transparent); border-radius: 4px; }
 .wysiwyg.cv-auto .w-block {
   content-visibility: auto;
   contain-intrinsic-size: auto 28px;
@@ -2437,9 +2441,22 @@ body.resizing-v { cursor: row-resize; user-select: none; }
   vertical-align: top; outline: none; line-height: 1.6;
 }
 .wysiwyg .w-table th { background: var(--bg-soft); font-weight: 620; text-align: left; }
-.wysiwyg .w-table td:focus,
-.wysiwyg .w-table th:focus { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.wysiwyg .w-table tbody tr:hover td { background: color-mix(in srgb, var(--bg-soft) 55%, transparent); }
+/* 指向感与聚焦都不用底色，只画框：
+   ① 表格块铺满一整块，.w-block:hover 那层 4% 淡底一上就是「整张表发灰」，
+      读表时像被禁用（.w-block:hover 那条已排除 .w-table）；
+   ② 行悬停整行染灰同理 —— 一整条灰带压在表上，反而看不出鼠标在哪一格。
+      改成只框住鼠标下那一格。用 --fg-faint 而不是 --line-strong：后者和
+      单元格自己的 --line 只差一档，框上去几乎看不见（实测截图）；
+   ③ 聚焦也不填色：光标停在哪一格，那一格就是 1.5px 强调色描边（见下面
+      .w-cell-on）。填 --accent-soft 会让整张表看着「被选中了」。 */
+.wysiwyg .w-table td:hover,
+.wysiwyg .w-table th:hover { box-shadow: inset 0 0 0 1px var(--fg-faint); }
+/* 当前格：光标在哪一格就框哪一格（wysiwyg.js::syncCellRing 打的 class）。
+   ⛔ 别改回 `td:focus` —— td 没有 tabindex，焦点始终在 root 上，那条永远不命中。
+   ⛔ 选择器要带 `td`/`th`：上面那条 hover 是 (0,4,1)，光靠 `.w-cell-on`
+   （0,3,0）在鼠标还压着这一格时会被它盖掉，屏幕上只剩那圈 1px 灰框。 */
+.wysiwyg .w-table td.w-cell-on,
+.wysiwyg .w-table th.w-cell-on { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .wysiwyg .w-block:focus-within { }
 .wysiwyg .w-text:empty::after { content: ""; }
 .wysiwyg > .w-p:last-child .w-text,

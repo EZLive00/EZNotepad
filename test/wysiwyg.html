@@ -480,6 +480,28 @@ window.__run = () => {
   root.querySelectorAll('.w-check')[0].click();
   eq('点勾选框写回 Markdown', T.out(), '- [x] 待办\n- [x] 完成');
 
+  // 14b. 三击列表项 = 选整行
+  //      圆点 / 勾选框都是 contenteditable=false，浏览器原生的三击落在它们
+  //      上面一个字符都不选（真机实测），所以这一下由 handleTriplePick 接管。
+  //      这里只能合成 mousedown（detail=3）—— 与真机的差别是浏览器不会再
+  //      补一次原生三击，正好只验我们自己的逻辑。
+  T.reset('- 第一项\n- 第二项\n- 第三项');
+  const triple = (el) => {
+    const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, detail: 3 });
+    const notPrevented = el.dispatchEvent(ev);
+    const s = getSelection();
+    return { took: !notPrevented, text: s.rangeCount ? s.toString() : '' };
+  };
+  eq('三击列表项文字：整行选中', triple(root.querySelectorAll('.w-text')[1]).text, '第二项');
+  eq('三击圆点：同样整行选中（原生在这里一个字符都不选）',
+    triple(root.querySelectorAll('.w-li-marker')[1]).text, '第二项');
+  eq('三击不带上下邻居（选区收在本项里，不渗到下一项）',
+    triple(root.querySelectorAll('.w-text')[0]).text, '第一项');
+  T.reset('- [ ] 待办');
+  eq('三击任务项的勾选框：选中整行', triple(root.querySelector('.w-check')).text, '待办');
+  T.reset('普通一行');
+  eq('三击段落不抢原生（只管列表块）', triple(root.querySelector('.w-text')).took, false);
+
   // 15. 列表 / 标题切换
   T.reset('一段文字');
   T.caret(0, 0);
@@ -510,6 +532,19 @@ window.__run = () => {
   ed.tableCommand('delCol');
   eq('表格删一列', T.cells()[0], 'A|B');
   eq('表格 Markdown', T.out(), '| A | B |\n| --- | --- |\n|  |  |');
+
+  // 16b. 「当前格」描边跟着光标走
+  //      td 没有 tabindex，焦点永远在 root 上 —— 原先那条 td:focus 一次都不命中。
+  //      现在由 syncCellRing() 打 .w-cell-on（光标在哪一格就框哪一格，不填底色）。
+  T.reset('前一行');
+  ed.insertTable(2, 2);
+  T.type('甲');
+  ed.syncCellRing();
+  eq('光标在格子里：只有一格带 w-cell-on', root.querySelectorAll('.w-cell-on').length, 1);
+  eq('标记落在光标那一格', root.querySelector('.w-cell-on').textContent, '甲');
+  T.caret(0, 0);
+  ed.syncCellRing();
+  eq('光标回到正文：描边收掉', root.querySelectorAll('.w-cell-on').length, 0);
 
   // 17. 撤销结构操作
   T.reset('- a\n- b');

@@ -1147,6 +1147,32 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
     /\.term-err\s*\{/.test(css) && /showTermError\(e, cwd\)/.test(fs.readFileSync('src/js/term.js', 'utf8')));
 }
 
+/* ---------- 表格：指向感与聚焦只画框，不铺底色 ----------
+   用户 2026-11-30 报「鼠标放在表格上整张表发灰」。根因两条：
+   ① .w-block:hover 那层 4% 前景淡底铺到了 .w-table 上（表格 min-width:100%，
+      铺满一整块，于是「整张表被染色」）；
+   ② 行悬停再叠一条 --bg-soft 55% 的灰带，整行染灰。
+   两处都改成描边：单元格 1px 中性色 hover、1.5px 强调色 focus，都不填底色。 */
+{
+  const css = fs.readFileSync('src/styles.css', 'utf8');
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+  ok('整块悬停淡底排除表格（表格铺满一整块，一染就是整张表发灰）',
+    /\.wysiwyg \.w-block:hover:not\(\.w-table\)\s*\{[^}]*color-mix/.test(strip(css)));
+  ok('表格行悬停不再整行铺灰',
+    !/\.w-table tbody tr:hover td\s*\{/.test(strip(css)));
+  const cellHover = (/\.w-table td:hover,\s*\.wysiwyg \.w-table th:hover\s*\{([^}]*)\}/.exec(css) || [])[1] || '';
+  ok('单元格 hover 只画 1px 中性描边（用 --fg-faint：--line-strong 和格线差一档，看不见）',
+    /box-shadow:\s*inset 0 0 0 1px var\(--fg-faint\)/.test(strip(cellHover))
+      && !/background/.test(strip(cellHover)));
+  /* ⛔ td 没有 tabindex，焦点永远在 root 上 —— `td:focus` 是从不命中的死规则。
+     当前格改由 syncCellRing() 打 .w-cell-on，样式跟着走。 */
+  const wys = fs.readFileSync('src/js/wysiwyg.js', 'utf8');
+  ok('当前格靠 class 画强调色描边，不再指望 td:focus',
+    /\.wysiwyg \.w-table td\.w-cell-on[\s\S]{0,60}box-shadow:\s*inset 0 0 0 1\.5px var\(--accent\)/.test(strip(css))
+      && !/\.w-table td:focus/.test(strip(css))
+      && /syncCellRing\(\)/.test(wys) && wys.includes('w-cell-on'));
+}
+
 /* ---------- 两个产品的代码边界（《架构设计》§1.1）----------
    知识库专属代码只许待在 src/js/kb/，方向恒为 kb/ → 内核。内核一旦反向引用，
    那个提交就不能 cherry-pick 回 main 了 —— 反哺通道当场断掉，而且是静默断掉。

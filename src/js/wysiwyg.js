@@ -1492,6 +1492,14 @@ export class WysiwygEditor {
     root.addEventListener('blur', () => { this.clearGapAfter(); if (this.pending()) this.flush(); });
     root.addEventListener('click', (e) => this.handleClick(e));
     root.addEventListener('pointerdown', (e) => this.handlePointerDown(e));
+    /* 列表项的三击：圆点（.w-li-marker）与复选框（.w-check）都是
+       contenteditable=false，浏览器把「这一段」算在那个不可编辑的节点上 ——
+       单击只落光标，**三击一个字符都不选**（真机实测：三击圆点后选区为空，
+       三击文字才选得出）。这里自己接管：三击落在列表块上就选这一项的正文，
+       与原生 <li> 的观感一致（原生也不高亮圆点，但整行文字是选中的）。
+       ⛔ 别挪到 handlePointerDown 里判 e.detail：PointerEvent 的 detail
+       恒为 0，拿不到连击次数；mousedown 才有。 */
+    root.addEventListener('mousedown', (e) => this.handleTriplePick(e));
     root.addEventListener('pointermove', (e) => this.hoverImgCorner(e));
     // 块尾插入指示线：鼠标移到最后一个块下方的空白处时出现，点击插入一行。
     // 线挂在滚动容器（root 父层，自带 position:relative）上 —— 不能挂进 root，
@@ -1526,7 +1534,7 @@ export class WysiwygEditor {
     });
     // 光标离开某个标题时，把它亮出来的 ### 收回去
     this._selMatchRaf = 0;
-    this._onSelChange = () => { this.collapseHashes(); this.scheduleSelMatch(); };
+    this._onSelChange = () => { this.collapseHashes(); this.scheduleSelMatch(); this.syncCellRing(); };
     document.addEventListener('selectionchange', this._onSelChange);
     /* 代码块高亮：只在 DOM 真的变了才重算。输入、粘贴、撤销、render、
        视口搬家都会落到这里 —— 比在每个出口各挂一次可靠（少一处就少一次
@@ -2741,6 +2749,20 @@ export class WysiwygEditor {
       if (el && this.root.contains(el)) { this.lastCell = null; return null; }
     }
     return this.lastCell && this.root.contains(this.lastCell) ? this.lastCell : null;
+  }
+
+  /** 表格里光标停在哪一格 —— 用一颗 class 画描边。
+      为什么不用 CSS 的 `td:focus`：单元格没有 tabindex，焦点永远在 root 上，
+      那条规则一次都不会命中（2026-11-30 查过：点一格之后 activeElement 还是
+      .wysiwyg）。以前屏幕上唯一的「状态」是悬停铺的灰底，用户报「整张表发灰」
+      就是它。现在改成跟着光标走的一圈强调色描边：聚焦＝框，悬停＝更细的中性框，
+      两者都不填底色。 */
+  syncCellRing() {
+    const cell = this.currentCell();
+    if (cell === this._ringCell) return;
+    if (this._ringCell) this._ringCell.classList.remove('w-cell-on');
+    this._ringCell = cell && cell.classList ? cell : null;
+    if (this._ringCell) this._ringCell.classList.add('w-cell-on');
   }
 
   placeCaretStart(block) {
@@ -5775,6 +5797,35 @@ export class WysiwygEditor {
     if (r.right - e.clientX > 14 || r.bottom - e.clientY > 14) return;
     e.preventDefault();
     this.startImgResize(img, e.clientX);
+  }
+
+  /** 三击列表项 = 选中这一项的整行正文。
+      为什么要自己接管见构造函数里 `handleTriplePick` 那条注释。只处理列表块：
+      段落 / 标题 / 引用的正文就在一个可编辑文本节点里，浏览器原生三击是对的，
+      抢过来只会丢掉原生的「三击后继续四击扩选」那套行为。
+      返回 true 表示这一次按下已被吃掉（随后补派的 click 会因为有选区而自行
+      放过 —— 见 handleClick 开头「有选区就直接返回」）。 */
+  handleTriplePick(e) {
+    if (e.button !== 0 || e.detail < 3) return false;
+    const t = e.target;
+    const blk = t && t.closest ? t.closest('.w-block[data-type="li"]') : null;
+    if (!blk) return false;
+    const text = blk.querySelector('.w-text');
+    if (!text) return false;
+    e.preventDefault();
+    /* 选区必须落在焦点节点里，否则浏览器下一帧就把它收掉（比如刚才焦点
+       还在终端 / 侧栏上）。放在改选区之前。 */
+    if (document.activeElement !== this.root) this.root.focus({ preventScroll: true });
+    /* 只框住 .w-text 的内容：原生三击会把范围停到下一块的开头，多出半截
+       「幽灵高亮」压在下一项上（真机实测 rects 里多出下一行圆点那两个）。
+       也不连圆点：它是 contenteditable=false 的独立 span，连进来会把「•」
+       一起写进复制的文本里。 */
+    const r = document.createRange();
+    r.selectNodeContents(text);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    return true;
   }
 
   hoverImgCorner(e) {
