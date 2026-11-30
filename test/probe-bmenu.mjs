@@ -468,6 +468,10 @@ await ev(`document.body.dataset.theme = 'light'`);
    会被编辑模式、查找框一起吃到）。 */
 await openDoc('blank-line.md', '甲段\n\n乙段');
 await sleep(220);
+/* 先清掉「最近使用」再开面板：它会把点过的项渲染成一份 key 为空的副本排在最前面
+   （app.js 的 `{ ...it, key: '' }`），`find(文字包含)` 就会先命中那份副本，
+   断言看到 key 为空 —— 这是探针自己留下的状态污染，不是面板坏了。 */
+await ev(`localStorage.removeItem('snp.bmRecent')`);
 const nBefore = await ev(`document.querySelectorAll('.wysiwyg > .w-block').length`);
 ok('点 + 打开插入面板', await openMenu());
 const blankItem = await ev(`(() => {
