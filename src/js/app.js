@@ -3698,7 +3698,7 @@ function runFind() {
   const prevIndex = find.index;
   find.matches = [];
   find.index = 0;
-  if (!t || !re) { setFindCount(); domfind.clear(); return; }
+  if (!t || !re) { setFindCount(); clearFindMarks(); return; }
 
   /* 预览也是「渲染后的 DOM」：匹配必须按**看得见的文字**算，不能拿 md 源码的
      偏移去套（`**粗**` 在预览里只剩「粗」两个字）。以前预览落进下面的源码分支，
@@ -3738,13 +3738,15 @@ function runFind() {
   }
   setFindCount();
   if (find.matches.length) locateMatch();
-  else domfind.clear();
+  else clearFindMarks();
 }
 
 function locateMatch() {
   const t = activeTab();
   if (!t || !find.matches.length) return;
   if (find.dom) {
+    // 渲染后的两种视图都不靠选区表示命中，标志留着会把 CM6 的选区也染黄
+    delete document.body.dataset.find;
     // 高亮交给 CSS Custom Highlight，不动 DOM —— contenteditable 里插 <mark> 会毁掉光标
     if (find.model) {
       const m = find.matches[find.index];
@@ -3759,6 +3761,22 @@ function locateMatch() {
   }
   const [a, b] = find.matches[find.index] || [];
   if (a == null) return;
+  /* 源码模式也要标出**全部**匹配：只把当前一处置成选区的话，一屏十几个命中也只有
+     一个带颜色，看起来就像没高亮（用户 2026-11-30 报的就是这个）。
+     装饰一次别铺太多：长文档能到几千处，取当前命中前后各一千条就够了 ——
+     视口外的本来也看不见，铺满只会让每次跳转都重排一遍。 */
+  let list = find.matches.map(([s, e]) => ({ from: s, to: e }));
+  let ci = find.index;
+  const CAP = 2000;
+  if (list.length > CAP) {
+    const start = Math.max(0, Math.min(list.length - CAP, find.index - CAP / 2));
+    list = list.slice(start, start + CAP);
+    ci = find.index - start;
+  }
+  plain.setFindHits(list, ci);
+  /* 当前命中在源码模式就是那段选区（替换要靠它），而选区层会把装饰底色盖掉 ——
+     挂个标志，让 styles.css 把选区层换成和 .cm-find-cur 同一块实底。 */
+  document.body.dataset.find = '1';
   /* 不抢焦点：查找框每敲一个字都会走到这里，revealOffset 一 focus 查找框就失焦，
      表现就是「输入一个字符后再也打不进字」。选区照设，跳转照做。 */
   plain.revealOffset(a, b, { focus: false });
@@ -3882,12 +3900,21 @@ async function replaceAll() {
   runFind();
 }
 
+/* 清掉两种视图上的查找痕迹：DOM 那边是 Custom Highlight，源码那边是 CM6 装饰，
+   再加一个「当前命中靠选区表示」的标志。三处必须一起清，漏一个就会留下
+   一块高亮或者一片染黄的选区。 */
+function clearFindMarks() {
+  domfind.clear();
+  plain.clearFindHits();
+  delete document.body.dataset.find;
+}
+
 function closeFind() {
   /* 焦点在查找栏里时关掉它，等于把人晾在半空：接着打字没反应。
      所以收起来之前先把焦点还给正文（点 ×、按 Esc 都走这里）。 */
   const hadFocus = el.findbar.contains(document.activeElement);
   el.findbar.classList.add('hidden');
-  domfind.clear();
+  clearFindMarks();
   find.matches = [];
   if (!hadFocus) return;
   const t = activeTab();

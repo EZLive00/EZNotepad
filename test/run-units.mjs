@@ -1191,14 +1191,35 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
     /background-color:\s*var\(--find-cur-bg\)/.test(strip(cur))
       && /color:\s*var\(--find-cur-fg\)/.test(strip(cur))
       && !/--gray-12/.test(strip(cur)));
-  ok('深浅各一套：浅色明黄底、深色暗琥珀实底',
+  ok('深浅各一套：浅色明黄底、深色金黄亮底（都不用暗底）',
     (css.match(/--find-bg:\s*#ffe066/g) || []).length === 1
-      && (css.match(/--find-bg:\s*#6b5210/g) || []).length === 1);
+      && (css.match(/--find-bg:\s*#c99a1f/g) || []).length === 1
+      /* ⛔ 深色下别再用「暗琥珀实底 + 浅字」：#6b5210 在 #18191b 上几乎看不出边界 */
+      /* ⛔ 深色下别再用「暗琥珀实底 + 浅字」：#6b5210 在 #18191b 上几乎看不出边界。
+         注释里留着这个值当反面例子，所以只查令牌定义本身 */
+      && !/--find-bg:\s*#6b5210/.test(css));
   /* 查找命中不复用 ==高亮== 的 --mark-bg：两者语义不同（一个是临时状态，
      一个是正文内容），共用一个令牌会让以后调其中一边时误伤另一边 */
   ok('查找命中不复用 --mark-bg 令牌',
     !/--find-bg:\s*var\(--mark-bg\)/.test(css)
       && !/--find-bg:\s*var\(--amber-4\)/.test(css));
+
+  /* 源码编辑模式也要标出**全部**匹配：原来只有当前一处置成选区，
+     一屏十几个命中里一个带颜色，看着就像没高亮。 */
+  const plainSrc = fs.readFileSync('src/js/editor/plain-editor.js', 'utf8');
+  const appSrc = fs.readFileSync('src/js/app.js', 'utf8');
+  ok('源码模式有「全部匹配」装饰，不再只有当前一处',
+    /'cm-find-hit'/.test(plainSrc)
+      && /'cm-find-cur'/.test(plainSrc)
+      && /Decoration\.mark\(\{ class: cls \}\)/.test(plainSrc)
+      && /plain\.setFindHits\(/.test(appSrc)
+      && /\.cm-editor \.cm-find-hit\s*\{[^}]*background-color:\s*var\(--find-bg\)/.test(strip(css)));
+  /* ⛔ 只靠选区表示「当前命中」：--sel-bg 在浅色下是 --accent-soft（一层极淡的粉），
+     深色下是 tm-5 —— 铺在正文上都很弱，用户说的「很浅」就是它。 */
+  ok('查找期间把 CM6 选区层换成实底（否则当前命中还是淡选区色）',
+    /body\[data-find="1"\][\s\S]{0,240}cm-selectionBackground[\s\S]{0,140}background-color:\s*var\(--find-cur-bg\)\s*!important/.test(strip(css))
+      && /document\.body\.dataset\.find = '1'/.test(appSrc)
+      && /delete document\.body\.dataset\.find/.test(appSrc));
 }
 
 /* ---------- 两个产品的代码边界（《架构设计》§1.1）----------

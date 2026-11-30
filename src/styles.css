@@ -237,10 +237,14 @@ body[data-theme="dark"] {
   --amber-3: #302008; --amber-4: #3f2700; --amber-9: #ffc53d; --amber-11: #ffca16;
   --blue-3: #0d2847;  --blue-9: #0090ff;  --blue-11: #70b8ff;
 
-  /* 查找高亮：半透明琥珀叠在深底上只剩一团暗棕，看不出边界 —— 改暗琥珀实底 + 浅字。
-     当前匹配取亮黄 + 深字（黄底永远是浅底，字色不跟主题翻）。 */
-  --find-bg: #6b5210;     --find-fg: #f2f3f5;
-  --find-cur-bg: #ffc53d; --find-cur-fg: #1c2024;
+  /* 查找高亮：⛔ 别用「暗琥珀实底 + 浅字」那一套（原来 #6b5210）。
+     它的亮度只比深色纸面高一点，实测在 #18191b 上几乎看不出边界 ——
+     用户 2026-11-30 第二次报「还是不明显」就是这个：只有当前那一处亮黄看得见，
+     其余命中像是没标。深色下同样要**亮底 + 深字**，靠亮度分两档：
+     其余命中金黄（对比 ≈6.5:1）、当前命中更亮的黄（≈10:1）。
+     黄底永远是浅底，所以字色固定深色，不跟主题翻。 */
+  --find-bg: #c99a1f;     --find-fg: #1c2024;
+  --find-cur-bg: #ffd84d; --find-cur-fg: #1c2024;
   --violet-11: #baa7ff; --purple-11: #d19dff;
   --teal-11: #0bd8b6;   --orange-11: #ffa057;
 
@@ -1470,6 +1474,31 @@ input[type="search"] { cursor: var(--cur-text), text; }
    当前匹配的**字色固定深色**，因为它的底永远是那块亮黄。 */
 ::highlight(sn-find) { background-color: var(--find-bg); color: var(--find-fg); }
 ::highlight(sn-find-cur) { background-color: var(--find-cur-bg); color: var(--find-cur-fg); }
+
+/* 源码编辑模式（Ctrl+2）的两层命中。DOM 那侧走 CSS Custom Highlight，
+   CM6 这侧只能用 mark 装饰（plain-editor.js::setFindHits），颜色必须对齐，
+   不然同一个词在三个模式里三种样子。
+   ⛔ 别只靠选区表示「当前命中」：CM6 的选区色是 --sel-bg（浅色下是
+   --accent-soft 一层极淡的粉），铺在正文上几乎看不见 —— 这就是用户说的「很浅」。 */
+.cm-editor .cm-find-hit { background-color: var(--find-bg); color: var(--find-fg); }
+.cm-editor .cm-find-cur { background-color: var(--find-cur-bg); color: var(--find-cur-fg); }
+
+/* 查找定位时 CM6 会把当前命中**选中**（光标和「这一处」是同一个东西，
+   不设选区就没法直接替换）。选区块画在内容之上，会把上面那层 .cm-find-cur
+   盖掉，于是查找期间临时把选区层换成同一块实底 —— 不挂这个标志时
+   选区仍是统一的 --sel-bg，别的场景一点不受影响。 */
+body[data-find="1"] .cm-editor .cm-selectionLayer .cm-selectionBackground,
+body[data-find="1"] .cm-editor .cm-content ::selection {
+  background-color: var(--find-cur-bg) !important;
+  color: var(--find-cur-fg) !important;
+}
+
+/* ⛔ 查找期间必须把这层「选中即标出相同文字」压掉。当前命中就是选区，
+   highlightSelectionMatches 于是把所有相同文字也标成 --sel-match-bg
+   （深色下是 #2a1513 那种暗棕），它是内层，会把 .cm-find-hit 的金黄整个盖住 ——
+   实测只剩一处亮黄、其余三处几乎看不见，正是用户说的「还是不明显」。
+   置透明而不是关扩展：关扩展会被后续的 runFind 回填又打开。 */
+body[data-find="1"] .cm-editor .cm-selectionMatch { background-color: transparent; }
 
 /* 选中一段文字时，把当前文档里相同的文字一并标出来（纯视图，不动 DOM）。
    和 CM6 的 .cm-selectionMatch 共用 --sel-match-bg，两种编辑模式看起来是一套；

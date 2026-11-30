@@ -158,6 +158,40 @@ const viewMarksField = StateField.define({
   provide: (f) => EditorView.decorations.from(f),
 });
 
+/* ---------------- 查找高亮（全部匹配 + 当前匹配，纯视图） ----------------
+   源码模式没有装 @codemirror/search，所以原本查找只把**当前那一处**设成选区，
+   其余匹配一个都不标 —— 用户报「查找高亮不明显」，一半是这里的锅：
+   在一屏十几个「红」里只有一个有颜色，看上去就像什么都没高亮。
+   装饰跟着文档映射走（docChanged 时 map），和「重复行」不同：字符区间可映射。 */
+const setFindHits = StateEffect.define();
+
+function buildFindHits({ hits, cur }, state) {
+  const len = state.doc.length;
+  const marks = [];
+  const put = (from, to, cls) => {
+    const a = Math.max(0, Math.min(len, Math.trunc(from) || 0));
+    const b = Math.max(a, Math.min(len, Math.trunc(to) || 0));
+    if (b > a) marks.push(Decoration.mark({ class: cls }).range(a, b));
+  };
+  (hits || []).forEach((r, i) => {
+    /* 当前这一处单独上色：两个 mark 叠在一起时 CSS 谁赢不好控制，直接排除 */
+    if (i === cur) return;
+    put(r.from, r.to, 'cm-find-hit');
+  });
+  const c = (hits || [])[cur];
+  if (c) put(c.from, c.to, 'cm-find-cur');
+  return marks.length ? Decoration.set(marks, true) : Decoration.none;
+}
+
+const findHitsField = StateField.define({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    for (const e of tr.effects) if (e.is(setFindHits)) return buildFindHits(e.value, tr.state);
+    return tr.docChanged ? deco.map(tr.changes) : deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
 export class PlainEditor {
   /**
    * @param {HTMLElement} host 挂载容器（#editor）
@@ -206,7 +240,10 @@ export class PlainEditor {
       /* 选中一段文字 → 文档里相同的文字一并标亮（纯视图装饰，不改文档）。
          选项名是 minSelectionLength 而不是 minLength，写错了会被静默忽略。
          中文一个字就是一个词，所以最小长度保持 1；maxMatches 与所见即所得
-         那侧的上限对齐，避免长文档里铺满一屏灰底。扩展只处理可见范围。 */
+         那侧的上限对齐，避免长文档里铺满一屏灰底。扩展只处理可见范围。
+         ⚠️ 查找时这层会和 .cm-find-hit 抢同一段文字（内层灰底盖住金黄），
+         由 styles.css 的 `body[data-find="1"] .cm-selectionMatch` 置透明解决 ——
+         别改成 reconfigure 关扩展：实测输入回填时会被 clearFindMarks 又打开。 */
       highlightSelectionMatches({ minSelectionLength: 1, maxMatches: 300 }),
       dropCursor(),
       /* Alt + 拖动 = 竖着选一列（改对齐的表格、批量加前缀时用得上）；
@@ -231,6 +268,8 @@ export class PlainEditor {
       dupLinesField,
       /* 非 Markdown 文件的文字高亮：切标签时由 setViewMarks 重放 */
       viewMarksField,
+      /* 查找命中的两层高亮：全部匹配 + 当前匹配，由 setFindHits 推 effect 进来 */
+      findHitsField,
       /* 剪贴板里是图片：拦下来交给外层落盘，否则 CM6 会安静地什么都不做 */
       EditorView.domEventHandlers({
         paste: (e) => {
@@ -364,6 +403,18 @@ export class PlainEditor {
     if (!off && to > from) kept.push({ from, to });
     this.setViewMarks(kept);
     return off ? 'off' : 'on';
+  }
+
+  /**
+   * 查找命中：hits 是 `[{from, to}]`（源码偏移），cur 是「当前」在 hits 里的下标。
+   * cur = -1 表示只标全部匹配。传空数组等于清空。
+   */
+  setFindHits(hits, cur = -1) {
+    this.view.dispatch({ effects: setFindHits.of({ hits: hits || [], cur }) });
+  }
+
+  clearFindHits() {
+    this.setFindHits([], -1);
   }
 
   /* ---------------- 视图 ---------------- */
