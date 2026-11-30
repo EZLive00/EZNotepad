@@ -74,8 +74,12 @@ body[data-theme="light"] {
   --violet-11: #6550b9; --purple-11: #8145b5;
   --teal-11: #008573;   --orange-11: #cc4e00;
 
-  /* --- 面：整窗只有两种底色，靠明度分区，不靠线条 --- */
+  /* --- 面：分区靠「岛 + 缝隙」而不是线条 ---
+     缝隙露出的那层（--bg-gap）比任何一块岛都深，五块岛浮在它上面。
+     浅色下缝隙取 gray-4：gray-3 与纸面只差 3 阶，4px 的缝会看不见；
+     gray-5 又太像灰胶带。 */
   --bg: var(--gray-1);
+  --bg-gap: var(--gray-4);     /* 缝隙 / 窗口底：岛与岛之间露出的那层 */
   --bg-panel: var(--gray-1);   /* 纸面：正文 / 预览 / 编辑区（全窗唯一的「纸」） */
   --bg-side: var(--gray-2);    /* 灰面：侧栏 / 标签行 / 状态栏 */
   --bg-float: var(--gray-1);   /* 浮层：菜单 / 弹窗 / 查找条（另加边框与一层淡影） */
@@ -138,10 +142,15 @@ body[data-theme="light"] {
   --term-bright-magenta: var(--purple-11);
   --term-bright-cyan: var(--teal-11);
   --term-bright-white: var(--gray-12);
-  /* 非激活标签的底色：比灰面再深一档，让纸面那颗浮起来。
-     浅色下只能是「往深走」（纸面已经是最亮的了），深色下反过来是透明 ——
-     那里的纸面本来就比灰面亮三步，不必再压（见深色块里的同名令牌）。 */
-  --tab-off: color-mix(in srgb, var(--fg) 3.5%, transparent);
+  /* 标签行比纸面暗两档，当前标签回到纸面 —— 相邻两档的灰度才拉得开：
+     gray-2 与 gray-1 只差 3 阶，卡片会糊在行上看不见 */
+  --bg-tabbar: var(--gray-3);
+  --bg-tab: var(--gray-1);
+
+  /* 岛的轮廓：0.5px 的半透明黑压在缝隙上，把圆角「框」出来。
+     ⛔ 不是边框（border 会占位、也会把圆角劈成直角），是画在外面的阴影。
+     没有它，白纸与 #e8e8ec 的缝只差 6 个色阶，圆角等于看不见 */
+  --island-ring: 0 0 0 .5px rgba(0, 0, 0, .055);
 
   /* --- 文档内的高亮 --- */
   /* 选区属于「当前选中」这一状态，跟大纲选中项用同一层浅橙底（--accent-soft）。
@@ -221,9 +230,15 @@ body[data-theme="dark"] {
   --violet-11: #baa7ff; --purple-11: #d19dff;
   --teal-11: #0bd8b6;   --orange-11: #ffa057;
 
+  /* 深色下三层从暗到亮：纸面（编辑区）→ 缝隙 → 灰面（工具窗口）。
+     「编辑器最暗」是 Islands 的核心：代码区沉在最底下，视线自然落在正文上。
+     ⛔ 缝隙不能取最亮那一档：浮层（菜单 / 弹窗）也用 gray-3，两者同色时
+        菜单会跟窗口底糊成一片，浮层上的 hover（gray-4）也就看不出变化了。
+        把缝隙压在中间，浮层才还留着一档可以「浮」。 */
   --bg: var(--gray-1);
-  --bg-panel: var(--gray-2);   /* 纸面 */
-  --bg-side: var(--gray-1);    /* 灰面（比纸面更暗，往后退） */
+  --bg-gap: var(--gray-2);     /* 缝隙：比纸面亮、比灰面暗，夹在中间 */
+  --bg-panel: var(--gray-1);   /* 纸面：全窗最暗的一层 */
+  --bg-side: var(--gray-3);    /* 灰面：工具窗口比纸面亮两档 */
   --bg-float: var(--gray-3);
   --bg-soft: var(--gray-3);
   /* 深色下浮层是第 3 步，坑要往「更暗」一侧走才是坑（第 2 步）。
@@ -278,8 +293,13 @@ body[data-theme="dark"] {
   --term-bright-magenta: var(--purple-11);
   --term-bright-cyan: var(--teal-11);
   --term-bright-white: var(--gray-12);
-  /* 深色下纸面（gray-2）本来就比灰面（gray-1）亮，非激活标签不必再压暗 */
-  --tab-off: transparent;
+  /* 深色下反过来：岛底（gray-1）最暗，标签行亮一档，当前标签再亮两档。
+     只差一档时（gray-2 与 gray-3）卡片会和标签行糊在一起 —— 深色的
+     相邻两档只差 3% 亮度，肉眼分不出边界 */
+  --bg-tabbar: var(--gray-3);
+  --bg-tab: var(--gray-4);
+  /* 深色下的轮廓反过来用白：岛都比缝隙暗，一道极淡的白边才勾得住边界 */
+  --island-ring: 0 0 0 .5px rgba(255, 255, 255, .045);
 
   /* 深色下选区用暗一档的番茄底：既不是系统高亮色（发白），也不是亮橙实底。
      与浅色共用「选中态」的语义，但色值按主题各给一份。 */
@@ -323,7 +343,8 @@ body {
   font-family: var(--font-ui);
   font-size: var(--fs-2);
   color: var(--fg);
-  background: var(--bg);
+  /* 窗口底就是缝隙那一层：五块岛浮在它上面，岛之间的 4px 缺口露出的就是它 */
+  background: var(--bg-gap);
   -webkit-font-smoothing: antialiased;
   display: flex;
   flex-direction: column;
@@ -364,10 +385,9 @@ input { font-family: inherit; font-size: inherit; color: inherit; }
    品牌图标 + 菜单 + 文档标题 + 窗口按钮；空白处可拖动，双击最大化 */
 .appbar {
   flex: none;
-  /* 标题栏 + 标签行落在「灰面」上，正文是唯一的纸面 —— 两块区域先靠明度分开，
-     底边那道 0.5px 线只负责收口，不再一个人扛下所有区分工作 */
-  background: var(--bg-side);
-  border-bottom: var(--bw) solid var(--line-strong);
+  /* 标题栏属于「窗口那一层」，不是一块岛：它和缝隙同色，
+     菜单与窗口按钮直接浮在窗口底上，下面的内容区才是浮起来的岛 */
+  background: transparent;
   position: relative;
   z-index: 30;
 }
@@ -441,44 +461,42 @@ body.win-blur .brand-mark { filter: saturate(.55) brightness(.96); }
 /* 标签栏：12px 的字落在 16px 的行盒里，所以 30px 的栏高上下各留 7px —— 
    再矮就贴住字了（28 是点击热区的下限，30 给关闭键 18px 留得出上下各 6px）。
    左右 padding 收成对称的 6px：标签自己能撑出留白，栏再各留一道就是双份。 */
+/* 标签行现在住在编辑区那座岛的顶上，与左侧 .side-head 同高（34 = 4 内边距 + 30 标签），
+   两行齐平是 Islands 最直接的辨识点：左右两块「头」在同一条水平线上。
+   ⛔ 不再画上线 —— 它上面就是岛的圆角，画线等于把一个角劈开 */
 .tabbar {
-  height: 30px;
+  height: 34px;
   display: flex; align-items: center; gap: 2px;
-  padding: 0 6px;
-  border-top: var(--bw) solid var(--line-strong);
+  padding: 4px 6px 0;
+  background: var(--bg-tabbar);
 }
 .tabs {
   display: flex; gap: 0; overflow-x: auto; overflow-y: hidden;
   scrollbar-width: none; min-width: 0; flex: 0 1 auto;
-  /* 标签撑满整行高度：上下边界直接借用标签栏自己的两道线（.tabbar 的上线 +
-     .appbar 的下线），标签本身不再画上下边框 —— 一旦画了，就是行内一个个
-     独立小方块，看着碎 */
+  /* 撑满标签行的内容高度（34 − 4 内边距 = 30），标签自己是圆角卡片 */
   align-self: stretch;
   align-items: stretch;
 }
 .tabs::-webkit-scrollbar { display: none; }
 .tabbar-fill { flex: 1; align-self: stretch; min-width: 12px; }
 
-/* 标签：上下不封口（高度由 align-items:stretch 撑满 32px，竖线正好顶到
-   标签栏的上下两条线上）。⛔ 一条缝只许有一条线：
-   每颗只画**左边框**，两颗之间的线归后一颗所有；最后一颗额外画右边框收口。
-   以前每颗左右各画一道、再用 -0.5px 负 margin 压在一起，可 WebView2 把
-   `--bw: 0.5px` 取整成 1px —— 两道 1px 只错开半像素，中间实际是 1.5px
-   的粗线（就是「两边的边框都显示了」）。别再改回负 margin 那套。 */
+/* 标签是「岛里的卡片」：当前那颗有底色、圆角、字重，其余只是灰底上的文字。
+   ⛔ 一条竖线都不画 —— 标签之间靠 1px 的缝和圆角分开。旧版每颗只画左边框、
+      靠「一条缝只许有一条线」共享竖线，那是给行式标签写的；换成卡片之后，
+      竖线会把圆角切断，看着像一排贴纸。
+   「当前」用三件事一起说：底色与下方纸面同色（看起来是从正文里长出来的）、
+      字重 600、以及一圈比底色深一点的描边。⛔ 不在这里用强调色 ——
+      它要留给焦点、未保存、当前章节这些真正需要「一眼看见」的状态。 */
 .tab {
   display: flex; align-items: center; gap: 5px;
-  /* 左右不对称是故意的：右边有 18px 的关闭键替我们撑住视觉边界，左边只有字，
-     所以左 8 右 5。两边的和（13）加上关闭键与间距（23）就是一颗满宽标签里
-     除了文件名之外的全部开销 —— 133 − 36.5 = 96.5px 给文件名。
-     ⛔ 别再为了「对称」把左边补到 11：那是每个标签白扔 3px。 */
+  /* 左右不对称是故意的：右边有 18px 的关闭键替我们撑住视觉边界，左边只有字 */
   padding: 0 5px 0 8px;
   border: none;
-  border-left: var(--bw) solid var(--line);
+  border-radius: 6px;
   color: var(--fg-soft);
   font-size: var(--fs-1);
   white-space: nowrap;
-  /* 标签最宽 133px（原来 200px，太占地方：开五六个就顶满栏）
-     —— 文件名超出的部分交给省略号，标题栏 tooltip 里有全名 */
+  /* 标签最宽 133px；文件名超出的部分交给省略号，标题栏 tooltip 里有全名 */
   max-width: 133px;
   flex: 0 1 auto;
   position: relative;
@@ -487,13 +505,10 @@ body.win-blur .brand-mark { filter: saturate(.55) brightness(.96); }
      系统不会替我们拦住选取） */
   user-select: none;
   cursor: default;
+  /* 卡片之间留 1px 缝：两颗挨着时不会糊成一整条，圆角也各自完整 */
+  margin: 0 1px;
 }
 .tab:hover { background: var(--bg-hover); }
-/* 非激活标签压暗一档：浅色主题里纸面（gray-1）与灰面（gray-2）只差 3 个色阶，
-   只给激活的那颗换底色等于没换。让没选中的先「退到后面」，纸面那颗才浮得起来。
-   用的是同一个前景色兑出来的淡灰，不引新色值，深浅两个主题各自成立。 */
-.tab:not(.active) { background: var(--tab-off); }
-.tab:not(.active):hover { background: var(--bg-hover); }
 /* 拖拽换位的两个状态：被拖的那颗变淡，落点用 2px 竖线提示 */
 .tab.dragging { opacity: .4; }
 /* 拖拽期间整扇窗口都换成「抓取」光标 —— 指针一旦离开标签条就收不到标签自己的
@@ -501,33 +516,17 @@ body.win-blur .brand-mark { filter: saturate(.55) brightness(.96); }
 body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
 .tab.drop-before::before,
 .tab.drop-after::before {
-  content: ""; position: absolute; top: 0; bottom: 0; width: 2px;
-  background: var(--accent); border-radius: 0;
+  content: ""; position: absolute; top: 4px; bottom: 4px; width: 2px;
+  background: var(--accent-solid); border-radius: 1px;
 }
-.tab.drop-before::before { left: -2px; }
-.tab.drop-after::before { left: auto; right: -2px; }
-/* 激活标签：纸面底色 + 顶上一条强调色 + 全强度文字。
-   ⛔ 只靠字重和文字深浅不够区分：浅色下纸面（gray-1）与灰面（gray-2）只差一步，
-      用户看不出「哪个是当前」。强调色在这里只标「当前」这一个状态，
-      与当前章节、焦点、未保存点同一套语义，不算滥用。 */
+.tab.drop-before::before { left: -3px; }
+.tab.drop-after::before { left: auto; right: -3px; }
+/* 当前标签：纸面底色 + 一圈描边 + 全强度文字。底色与下方编辑区同色，
+   所以它看起来是正文那块纸向上探出的一截，而不是浮在别处的一块 */
 .tab.active {
-  background: var(--bg-panel); color: var(--fg); font-weight: 600;
-  box-shadow: inset 0 2px 0 var(--accent-solid);
+  background: var(--bg-tab); color: var(--fg); font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line), 0 1px 2px -1px rgba(0, 0, 0, .18);
 }
-/* 左端不封口：最左那颗（以及只有一颗时）不画外侧左边线，否则左边会多出
-   一根孤立的竖线。只把颜色置透明，宽度留着，布局不动。选择器带 .tabs
-   前缀是为了盖过后面的状态色规则。 */
-.tabs .tab:first-child { border-left-color: transparent; }
-/* 右端要封口：最右那颗得有自己的右边框（用户要求）。中间任何一颗都不画，
-   否则又变成两道线叠在一起。 */
-.tabs .tab:last-child { border-right: var(--bw) solid var(--line); }
-/* 悬停 / 激活只改「那颗标签的两条边」的颜色，不改宽度。右边那条线归右邻的
-   左边框所有，所以用兄弟选择器同步 —— 全程只有一条线，既不会一深一浅，
-   也不需要靠 z-index 抬层去盖掉另一条。 */
-.tab:hover, .tab.active,
-.tab:hover + .tab, .tab.active + .tab { border-left-color: var(--line-strong); }
-.tabs .tab:hover:last-child,
-.tabs .tab.active:last-child { border-right-color: var(--line-strong); }
 /* 加粗宽度占位：正常态也预留 600 字重的宽度，激活切换时文字宽了但布局不动。
    伪元素是同文本的加粗版，高度压成 0 且不可见，只贡献宽度 */
 .tab-name::before {
@@ -720,12 +719,15 @@ body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
 .menu-note { margin: 4px 6px 2px; padding-top: 6px; border-top: var(--bw) solid var(--line); font-size: var(--fs-1); color: var(--fg-faint); }
 
 /* ================= 工作区 ================= */
-.workspace { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+/* 主区域：侧栏 / 缝 / 编辑区在一条 row 上。上下左右各留 4px，让岛浮起来；
+   底边不再留 —— 终端面板自己带 4px 上边距，没开终端时编辑区直接落到状态栏 */
+.workspace { flex: 1; display: flex; min-height: 0; overflow: hidden; padding: 4px 4px 0; }
 
 .outline {
   width: 220px; min-width: 140px; max-width: 420px; flex: none;
-  /* 侧栏落在灰面上，正文是纸面：两区先靠明度分开，分界线只做收口 */
   background: var(--bg-side); display: flex; flex-direction: column;
+  border-radius: 10px; overflow: hidden;
+  box-shadow: var(--island-ring);
 }
 .pane-head {
   height: 34px; display: flex; align-items: center; padding: 0 14px;
@@ -735,8 +737,10 @@ body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
 }
 
 /* ---- 侧栏头：两个页面切换（设置入口在顶部菜单栏） ---- */
+/* 34px 与标签行严格对齐（Islands 里项目树的标题行与编辑器标签行齐平）。
+   高度写死在两处，改一处必须改另一处，否则一眼就看出左边高一头 */
 .side-head {
-  height: 38px; flex: none; display: flex; align-items: center;
+  height: 34px; flex: none; display: flex; align-items: center;
   justify-content: space-between; padding: 0 6px; gap: 6px;
 }
 .side-tabs { display: flex; gap: 2px; }
@@ -1049,12 +1053,35 @@ body.ft-dragging .ft-root { cursor: grabbing; }
 }
 .outline-empty { padding: 16px; font-size: var(--fs-1); color: var(--fg-faint); line-height: 1.7; }
 
-.splitter { width: 5px; flex: none; cursor: col-resize; background: transparent; position: relative; z-index: 5; }
-/* 结构分界线（大纲|正文、编辑|预览）统一 --line-strong：清晰但不粗 */
+/* 缝隙本身就是分隔条：平时什么都没有（那 4px 正好是两座岛之间的缺口），
+   指针压上去才亮一道 2px 强调线 —— 「能拖」这件事由光标和悬停回答，
+   不需要常驻一条线来提醒。⛔ 宽度必须等于缝隙宽度，否则岛与岛之间会多出白 */
+.splitter { width: 4px; flex: none; cursor: col-resize; background: transparent; position: relative; z-index: 5; }
 .splitter::after {
-  content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: var(--bw); background: var(--line-strong);
+  content: ""; position: absolute; top: 6px; bottom: 6px; left: 1px; width: 2px;
+  border-radius: 1px; background: transparent;
+  transition: background 120ms var(--ease-out);
 }
-.splitter:hover::after { background: var(--accent); }
+.splitter:hover::after { background: var(--accent-solid); }
+/* 双栏的中缝是例外：编辑区与预览区在同一座岛上，缝里露出的还是纸面，
+   不画线就完全看不出分界。⛔ 别把这条规则推广到 outlineSplitter ——
+   那条缝两侧是两座不同的岛，画线等于把「缝隙分层」拆掉 */
+#midSplitter::after { top: 8px; bottom: 8px; background: var(--line); }
+#midSplitter:hover::after { background: var(--accent-solid); }
+
+/* 右列 = 标签行 + 正文（编辑 / 预览）。岛是这一层，不是里面的 editor-pane ——
+   内置手册这类只走预览的文档会把 editor-pane 整个 hidden，标签行要是住在
+   它里面，就会跟着消失（手册模式曾经因此没有标签栏）。
+   ⛔ 圆角与裁切只在这里做一次，里面的编辑区/预览区都是平的，
+      否则双栏时中间会冒出两个圆角 */
+.main-col {
+  flex: 1; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column;
+  background: var(--bg-panel);
+  border-radius: 10px; overflow: hidden;
+  box-shadow: var(--island-ring);
+}
+.main-row { flex: 1; display: flex; min-height: 0; min-width: 0; }
 
 .editor-pane {
   flex: 1; min-width: 0; display: flex; flex-direction: column;
@@ -1185,7 +1212,7 @@ input[type="search"] { cursor: var(--cur-text), text; }
 /* 预览和编辑都算「内容面」，用同一个白色；两栏之间只留一条极淡的分割线，
    不再给预览整块换底色（那会让双栏看起来是两套东西） */
 .preview-pane {
-  flex: 1; min-width: 0; display: flex; flex-direction: column;
+  flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
   background: var(--bg-panel);
 }
 .preview-body {
@@ -1470,8 +1497,13 @@ body[data-zen="1"] .win-title { color: var(--fg-faint); }
 .term-panel {
   flex: none; display: flex; flex-direction: column;
   height: 260px; min-height: 120px;
-  background: var(--bg-well);
-  border-top: var(--bw) solid var(--line-strong);
+  background: var(--bg-side);
+  /* 终端是第三座岛：与编辑区之间留 4px 缝，四角圆掉。
+     ⛔ 别再画 border-top —— 岛是靠缝分开的，加线就等于多了一道边 */
+  margin: 4px 4px 0;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: var(--island-ring);
   position: relative;
 }
 .term-panel.hidden { display: none; }
@@ -1717,8 +1749,9 @@ body.resizing-v { cursor: row-resize; user-select: none; }
 /* 与正文同色，分界只靠这道 1px 上边线 */
 .statusbar {
   flex: none; height: 27px; display: flex; align-items: center; gap: 2px;
-  padding: 0 4px; background: var(--bg-side);
-  border-top: var(--bw) solid var(--line-strong);
+  /* 状态栏也在「窗口那一层」上：它不单独成岛，而是贴着最下面那座岛的下沿。
+     岛有圆角，两个下角露出缝隙色，正好说明它是浮起来的 */
+  padding: 0 8px; background: transparent;
   /* 行/列、字数这些是常看的信息，用 fg-soft；「草稿已同步」才是纯背景噪音 */
   font-size: var(--fs-1); color: var(--fg-soft);
 }

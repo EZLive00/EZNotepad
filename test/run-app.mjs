@@ -1316,30 +1316,35 @@ try {
     await ev('new Promise(r => setTimeout(r, 150))');
   }
 
-  // ---- 标签条竖线：一条缝一条线，右端收口 ----
+  // ---- 标签是卡片：不画线、之间有缝、四角圆 ----
+  // 旧版是行式标签，靠「一条缝一条线」共享竖线；换成卡片之后竖线会把圆角切断
   {
     await ev(`(() => { window.__snp.newTab('edge-a.md', 'A'); window.__snp.newTab('edge-b.md', 'B'); return 1; })()`);
     await ev('new Promise(r => setTimeout(r, 150))');
     const g = await ev(`(() => {
+      const bar = document.querySelector('.tabbar').getBoundingClientRect();
       const ts = [...document.querySelectorAll('.tabs .tab')];
       return ts.slice(-3).map(e => {
         const s = getComputedStyle(e); const r = e.getBoundingClientRect();
         return { l: +r.left.toFixed(2), r: +r.right.toFixed(2),
+          h: Math.round(r.height), barH: Math.round(bar.height),
           blw: s.borderLeftWidth, brw: s.borderRightWidth,
-          blc: s.borderLeftColor, brc: s.borderRightColor, ml: s.marginLeft };
+          ml: s.marginLeft, radius: s.borderTopLeftRadius };
       });
     })()`);
-    ok('每颗标签只有左边框，中间不再叠两道',
-      g.length >= 3 && g.slice(0, -1).every(x => parseFloat(x.brw) === 0),
+    ok('标签一条竖线都不画',
+      g.length >= 3 && g.every(x => parseFloat(x.blw) === 0 && parseFloat(x.brw) === 0),
       JSON.stringify(g));
-    ok('相邻标签精确相接，没有半像素负 margin',
-      g.slice(1).every((x, i) => Math.abs(x.l - g[i].r) < 0.02 && parseFloat(x.ml) === 0),
+    ok('相邻标签之间留 1px 缝（不相接、不重叠）',
+      g.slice(1).every((x, i) => {
+        const gap = x.l - g[i].r;
+        return gap >= 1 && gap <= 3 && parseFloat(x.ml) === 1;
+      }),
       JSON.stringify(g));
-    ok('最右侧标签画出右边框（不是透明）',
-      parseFloat(g.at(-1).brw) > 0 && g.at(-1).brc !== 'rgba(0, 0, 0, 0)',
-      JSON.stringify(g.at(-1)));
-    const firstColor = await ev(`getComputedStyle(document.querySelector('.tabs .tab:first-child')).borderLeftColor`);
-    ok('最左侧标签仍不封口', firstColor === 'rgba(0, 0, 0, 0)', firstColor);
+    ok('标签是圆角卡片（不是直角块）',
+      g.every(x => parseFloat(x.radius) >= 4), JSON.stringify(g.map((x) => x.radius)));
+    ok('标签不撑满整行，顶上留出标签行的 4px 内边距',
+      g.every(x => x.barH - x.h >= 3), JSON.stringify(g.map((x) => [x.barH, x.h])));
   }
 
   // ---- 内嵌终端：只验「接线在不在」，pty 那半截真机才测得到 ----
@@ -1438,7 +1443,8 @@ try {
     })()`);
     ok('当前标签有自己的底色，且与非当前标签不同',
       !!st && st.onBg !== st.offBg, JSON.stringify(st));
-    ok('当前标签有强调色定音线', !!st && /inset/.test(st.line) && !/none/.test(st.line), st && st.line);
+    ok('当前标签是一圈描边包起来的卡片（不再靠强调色竖线）',
+      !!st && /0px 0px 0px 1px/.test(st.line) && !/inset/.test(st.line), st && st.line);
     ok('当前标签更重、更亮', !!st && st.onW === '600' && st.onFg !== st.offFg, JSON.stringify({ onFg: st && st.onFg, offFg: st && st.offFg }));
   }
 } catch (e) {

@@ -751,31 +751,29 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
   ok('ico 内嵌的 256 帧与同批生成的 128x128@2x.png 一致', ico.includes(big));
 }
 
-/* ---------- 标签条竖线：一条缝只许有一条线 ----------
-   WebView2 把 `--bw: 0.5px` 取整成 1px。以前每颗标签左右各画一道，再用
-   -0.5px 负 margin 压在一起：两道 1px 只错开半像素，中间其实是 1.5px 粗线
-   （用户看到的「两边的边框都显示了」）。现在中间那道只归后一颗的左边框，
-   最后一颗单独画右边框收口；状态色靠兄弟选择器同步，不靠抬层遮盖。 */
+/* ---------- 标签是卡片：不画线、之间有缝、四角圆 ----------
+   旧版是行式标签，靠「一条缝只许有一条线」共享竖线（WebView2 把 0.5px 取整成
+   1px，两道叠一起就是 1.5px 粗线）。换成卡片之后那套机制整体撤掉：
+   竖线会把圆角切断，而且卡片之间本来就有缝。 */
 {
   const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const CSS = read('src/styles.css');
   const tabRule = (CSS.match(/\n\.tab \{([\s\S]*?)\n\}/) || [])[1] || '';
+  const clean = tabRule.replace(/\/\*[\s\S]*?\*\//g, '');
 
-  ok('每颗标签只画左边框，不再左右各画一道',
-    /border-left: var\(--bw\) solid var\(--line\)/.test(tabRule)
-      && !/border-right/.test(tabRule));
-  ok('不再用负 margin 把两道边框压在一起',
-    !CSS.includes('.tab + .tab { margin-left: calc(var(--bw) * -1); }'));
-  ok('最右侧标签单独画右边框收口（不是透明）',
-    /\.tabs \.tab:last-child \{[^}]*border-right: var\(--bw\) solid var\(--line\)/.test(CSS)
-      && !CSS.includes('border-right-color: transparent'));
-  ok('最左侧标签仍不封口',
-    CSS.includes('.tabs .tab:first-child { border-left-color: transparent; }'));
-  ok('状态色用兄弟选择器同步右邻那条线，不靠 z-index 抬层遮盖',
-    CSS.includes('.tab:hover + .tab') && CSS.includes('.tab.active + .tab')
-      && !/\.tab\.active \{[^}]*z-index/s.test(CSS));
-  ok('激活 / 悬停的最右标签，右边框也跟着加深',
-    CSS.includes('.tabs .tab.active:last-child') && CSS.includes('.tabs .tab:hover:last-child'));
+  ok('标签一条边框线都不画',
+    !/border-left|border-right/.test(clean));
+  ok('标签是圆角卡片',
+    /border-radius:\s*6px/.test(clean));
+  ok('卡片之间靠 1px 外边距留缝（不靠边框、也不用负 margin）',
+    /margin:\s*0 1px/.test(clean)
+      && !CSS.includes('.tab + .tab { margin-left: calc(var(--bw) * -1); }'));
+  ok('旧的「共享竖线」机制整套撤掉（没有 first/last-child 收口规则）',
+    !CSS.includes('.tabs .tab:last-child') && !CSS.includes('.tabs .tab:first-child'));
+  ok('当前标签靠底色 + 描边 + 字重区分，不靠强调色竖线',
+    /\.tab\.active \{[\s\S]*?background: var\(--bg-tab\)/.test(CSS)
+      && /\.tab\.active \{[\s\S]*?box-shadow: 0 0 0 1px/.test(CSS)
+      && !/\.tab\.active \{[^}]*inset/.test(CSS));
 }
 
 /* ---------- 带边界块的 ↑ 入口：与 ↓/→ 出口共用一份「可见末尾」判据 ----------
@@ -1085,10 +1083,14 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
   };
   const barH = num(bar[1], /height:\s*(\d+)px/);
   const pad = /padding:\s*0 (\d+)px 0 (\d+)px/.exec(tab[1]);
-  ok('标签行高 ≤ 30（字号 12 / 行盒 16 / 关闭键 18 三者算出来的上限）',
-    barH <= 30 && barH >= 28, String(barH));
-  ok('标签栏左右 padding 对称，最多各 6（标签自己能撑出留白，栏别再留一道）',
-    /padding:\s*0 6px;/.test(bar[1]));
+  /* 标签行 34 = 4px 上内边距 + 30px 标签。该守的还是 30 那条上限：
+     12 号字 / 16 行盒 / 18 关闭键算出来的标签高度；多出的 4px 只是卡片
+     与岛顶之间的呼吸，不能算进标签本身 */
+  const padTop = num(bar[1], /padding:\s*(\d+)px/);
+  ok('标签行高 − 上内边距 ≤ 30（标签本身仍守那条上限）',
+    barH - (Number.isNaN(padTop) ? 0 : padTop) <= 30 && barH >= 32, `${barH} − ${padTop}`);
+  ok('标签栏左右各 6、上留 4（岛的标签行要有上内边距，左右对称）',
+    /padding:\s*4px 6px 0;/.test(bar[1]));
   ok('标签内边距左 ≤ 8、右 ≤ 5（左边只有字，右边有 18px 关闭键撑边界）',
     !!pad && Number(pad[2]) <= 8 && Number(pad[1]) <= 5, pad ? pad[0] : '缺 padding');
   ok('标签不自己写高度，靠 stretch 撑满（写了就会在上下多出空隙）',

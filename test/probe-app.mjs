@@ -2754,9 +2754,9 @@ try {
       JSON.stringify(emptyRoots));
   }
 
-  /* ---- I4. 标签条竖线：一条缝只画一条线，最右端要封口 ----
-     真机 WebView2 把 --bw 的 0.5px 取整成 1px，所以只用 computed 边框宽度
-     和相邻 rect 判断，别拿 CSS 里写的 0.5px 当真。 */
+  /* ---- I4. 标签是卡片：不画线、之间有 1px 缝、四角圆 ----
+     真机 WebView2 会取整亚像素，所以断言只看 computed 的边框宽度、
+     相邻 rect 的间距与圆角半径，不拿 CSS 里写的数字当真。 */
   {
     await ev(`(() => { window.__snp.newTab('edge-a.md', 'A'); window.__snp.newTab('edge-b.md', 'B'); return 1; })()`);
     await sleep(450);
@@ -2766,24 +2766,21 @@ try {
         const s = getComputedStyle(e); const r = e.getBoundingClientRect();
         return { l: +r.left.toFixed(2), r: +r.right.toFixed(2),
           blw: s.borderLeftWidth, brw: s.borderRightWidth,
-          blc: s.borderLeftColor, brc: s.borderRightColor,
-          ml: s.marginLeft, act: e.classList.contains('active') };
+          ml: s.marginLeft, radius: s.borderTopLeftRadius,
+          act: e.classList.contains('active') };
       });
     })()`);
-    ok('真机：中间标签没有右边框（缝里的线只归后一颗）',
-      tg.length >= 3 && tg.slice(0, -1).every(x => parseFloat(x.brw) === 0),
+    ok('真机：标签一条边框线都不画',
+      tg.length >= 3 && tg.every(x => parseFloat(x.blw) === 0 && parseFloat(x.brw) === 0),
       JSON.stringify(tg));
-    ok('真机：相邻标签精确相接，不再叠出半像素粗线',
-      tg.slice(1).every((x, i) => Math.abs(x.l - tg[i].r) < 0.02 && parseFloat(x.ml) === 0),
+    ok('真机：相邻标签之间留 1px 缝（不相接、不重叠）',
+      tg.slice(1).every((x, i) => {
+        const gap = x.l - tg[i].r;
+        return gap >= 1 && gap <= 3 && parseFloat(x.ml) === 1;
+      }),
       JSON.stringify(tg));
-    ok('真机：最右侧标签画出了右边框（不是透明）',
-      parseFloat(tg.at(-1).brw) > 0 && tg.at(-1).brc !== 'rgba(0, 0, 0, 0)',
-      JSON.stringify(tg.at(-1)));
-    ok('真机：激活的最右标签右边框跟着加深',
-      tg.at(-1).act && tg.at(-1).brc === tg.at(-1).blc,
-      JSON.stringify(tg.at(-1)));
-    const firstColor = await ev(`getComputedStyle(document.querySelector('.tabs .tab:first-child')).borderLeftColor`);
-    ok('真机：最左侧标签仍不封口', firstColor === 'rgba(0, 0, 0, 0)', firstColor);
+    ok('真机：标签是圆角卡片',
+      tg.every(x => parseFloat(x.radius) >= 4), JSON.stringify(tg.map((x) => x.radius)));
   }
 
   /* ---- I5. 带边界块末尾留过回车时，↑ 从后一行要回到块内 ----
