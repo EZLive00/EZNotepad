@@ -142,9 +142,8 @@ body[data-theme="light"] {
   --term-bright-magenta: var(--purple-11);
   --term-bright-cyan: var(--teal-11);
   --term-bright-white: var(--gray-12);
-  /* 标签行比纸面暗两档，当前标签回到纸面 —— 相邻两档的灰度才拉得开：
-     gray-2 与 gray-1 只差 3 阶，卡片会糊在行上看不见 */
-  --bg-tabbar: var(--gray-3);
+  /* 标签行不铺底色（露出缝色 gray-4），当前标签用纸面白浮上去 ——
+     最深的一层衬着最亮的一张卡，卡片边界不用再靠描边去撑 */
   --bg-tab: var(--gray-1);
 
   /* 岛的轮廓：0.5px 的半透明黑压在缝隙上，把圆角「框」出来。
@@ -293,10 +292,8 @@ body[data-theme="dark"] {
   --term-bright-magenta: var(--purple-11);
   --term-bright-cyan: var(--teal-11);
   --term-bright-white: var(--gray-12);
-  /* 深色下反过来：岛底（gray-1）最暗，标签行亮一档，当前标签再亮两档。
-     只差一档时（gray-2 与 gray-3）卡片会和标签行糊在一起 —— 深色的
-     相邻两档只差 3% 亮度，肉眼分不出边界 */
-  --bg-tabbar: var(--gray-3);
+  /* 深色下反过来：缝色（gray-2）比纸面亮，卡片要「浮起来」就得再亮两档 ——
+     只差一档时（gray-3）肉眼分不出边界，深色相邻两档只差 3% 亮度 */
   --bg-tab: var(--gray-4);
   /* 深色下的轮廓反过来用白：岛都比缝隙暗，一道极淡的白边才勾得住边界 */
   --island-ring: 0 0 0 .5px rgba(255, 255, 255, .045);
@@ -461,14 +458,15 @@ body.win-blur .brand-mark { filter: saturate(.55) brightness(.96); }
 /* 标签栏：12px 的字落在 16px 的行盒里，所以 30px 的栏高上下各留 7px —— 
    再矮就贴住字了（28 是点击热区的下限，30 给关闭键 18px 留得出上下各 6px）。
    左右 padding 收成对称的 6px：标签自己能撑出留白，栏再各留一道就是双份。 */
-/* 标签行现在住在编辑区那座岛的顶上，与左侧 .side-head 同高（34 = 4 内边距 + 30 标签），
-   两行齐平是 Islands 最直接的辨识点：左右两块「头」在同一条水平线上。
-   ⛔ 不再画上线 —— 它上面就是岛的圆角，画线等于把一个角劈开 */
+/* 标签行是独立的一行，横跨整个窗口、压在侧栏与正文之上（与旧版同位置）。
+   它属于「窗口那一层」，和标题栏一样不铺底色 —— 标签自己是浮在这层上的卡片，
+   底色交给 body 的缝色，才有「块」的边界。
+   ⛔ 别给它铺 --bg-side：灰面与纸面只差 3 阶，卡片会糊在行里（1.5.7 之前的毛病） */
 .tabbar {
   height: 34px;
   display: flex; align-items: center; gap: 2px;
   padding: 4px 6px 0;
-  background: var(--bg-tabbar);
+  background: transparent;
 }
 .tabs {
   display: flex; gap: 0; overflow-x: auto; overflow-y: hidden;
@@ -480,13 +478,13 @@ body.win-blur .brand-mark { filter: saturate(.55) brightness(.96); }
 .tabs::-webkit-scrollbar { display: none; }
 .tabbar-fill { flex: 1; align-self: stretch; min-width: 12px; }
 
-/* 标签是「岛里的卡片」：当前那颗有底色、圆角、字重，其余只是灰底上的文字。
+/* 标签是浮在缝色上的卡片：当前那颗有底色、圆角、字重，其余只是底色上的文字。
    ⛔ 一条竖线都不画 —— 标签之间靠 1px 的缝和圆角分开。旧版每颗只画左边框、
       靠「一条缝只许有一条线」共享竖线，那是给行式标签写的；换成卡片之后，
       竖线会把圆角切断，看着像一排贴纸。
-   「当前」用三件事一起说：底色与下方纸面同色（看起来是从正文里长出来的）、
-      字重 600、以及一圈比底色深一点的描边。⛔ 不在这里用强调色 ——
-      它要留给焦点、未保存、当前章节这些真正需要「一眼看见」的状态。 */
+   「当前」用三件事一起说：一张比窗底亮的圆角底、字重 600、以及一圈描边。
+      ⛔ 不在这里用强调色 —— 它要留给焦点、未保存、当前章节这些真正需要
+      「一眼看见」的状态。 */
 .tab {
   display: flex; align-items: center; gap: 5px;
   /* 左右不对称是故意的：右边有 18px 的关闭键替我们撑住视觉边界，左边只有字 */
@@ -521,11 +519,11 @@ body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
 }
 .tab.drop-before::before { left: -3px; }
 .tab.drop-after::before { left: auto; right: -3px; }
-/* 当前标签：纸面底色 + 一圈描边 + 全强度文字。底色与下方编辑区同色，
-   所以它看起来是正文那块纸向上探出的一截，而不是浮在别处的一块 */
+/* 当前标签：整行最深的一层上最亮的一张卡（浅色是纸面白，深色是 gray-4），
+   加一圈描边 + 全强度文字。周围一圈缝隙色就是它的「影」，不再叠投影 */
 .tab.active {
   background: var(--bg-tab); color: var(--fg); font-weight: 600;
-  box-shadow: 0 0 0 1px var(--line), 0 1px 2px -1px rgba(0, 0, 0, .18);
+  box-shadow: 0 0 0 1px var(--line);
 }
 /* 加粗宽度占位：正常态也预留 600 字重的宽度，激活切换时文字宽了但布局不动。
    伪元素是同文本的加粗版，高度压成 0 且不可见，只贡献宽度 */
@@ -737,10 +735,8 @@ body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
 }
 
 /* ---- 侧栏头：两个页面切换（设置入口在顶部菜单栏） ---- */
-/* 34px 与标签行严格对齐（Islands 里项目树的标题行与编辑器标签行齐平）。
-   高度写死在两处，改一处必须改另一处，否则一眼就看出左边高一头 */
 .side-head {
-  height: 34px; flex: none; display: flex; align-items: center;
+  height: 38px; flex: none; display: flex; align-items: center;
   justify-content: space-between; padding: 0 6px; gap: 6px;
 }
 .side-tabs { display: flex; gap: 2px; }
@@ -1074,14 +1070,17 @@ body.ft-dragging .ft-root { cursor: grabbing; }
    它里面，就会跟着消失（手册模式曾经因此没有标签栏）。
    ⛔ 圆角与裁切只在这里做一次，里面的编辑区/预览区都是平的，
       否则双栏时中间会冒出两个圆角 */
-.main-col {
+/* 右侧这座岛 = 正文（编辑 / 预览），标签行在它上面、不在它里面 ——
+   岛要圆角裁切，标签行要是住在里面，圆角就会把标签行的左右两头切掉。
+   ⛔ 也不要把岛做成 .editor-pane：内置手册只走预览，编辑区会被 hidden，
+      真那样岛就跟着塌了 */
+.main-row {
   flex: 1; min-width: 0; min-height: 0;
-  display: flex; flex-direction: column;
+  display: flex;
   background: var(--bg-panel);
   border-radius: 10px; overflow: hidden;
   box-shadow: var(--island-ring);
 }
-.main-row { flex: 1; display: flex; min-height: 0; min-width: 0; }
 
 .editor-pane {
   flex: 1; min-width: 0; display: flex; flex-direction: column;

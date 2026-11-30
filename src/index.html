@@ -347,6 +347,35 @@
         <button class="wc danger" id="wcClose" title="关闭" data-i18n-title="关闭" tabindex="-1"><svg class="ico" aria-hidden="true"><use href="#i-x" /></svg></button>
       </div>
     </div>
+    <div class="tabbar">
+      <div class="tabs" id="tabs"></div>
+      <button class="tab-add" id="tabAdd" title="新建标签 (Ctrl+T)" data-i18n-title="新建标签 (Ctrl+T)"><svg class="ico" aria-hidden="true"><use href="#i-plus" /></svg></button>
+      <!-- 标签条溢出时才出现（syncTabOverflow）：隐藏滚动条之后，这是唯一能
+           「看见全部标签」的入口。点开的是一份可滚动的清单，不是又一条标签条 -->
+      <button class="tab-add tab-more hidden" id="tabMore" title="全部标签" data-i18n-title="全部标签"><svg class="ico" aria-hidden="true"><use href="#i-chevron-down" /></svg></button>
+      <div class="tabbar-fill" data-tauri-drag-region></div>
+
+      <!-- 工具行只留高频动作（撤销/重做/查找/保存），其余（新建/打开/单栏双栏/大纲/
+           格式化/对比/主题）都在菜单里有，且带勾选状态 —— 宁可省行宽，也不重复摆放。
+           撤销 / 重做常年变灰没人会注意，但真用得上时找不到入口就只能靠记快捷键 -->
+      <div class="toolbar" id="toolbar">
+        <div class="dropdown" id="modeDropdown">
+          <button class="tb" id="btnMode">
+            <svg class="ico" id="modeIcon" aria-hidden="true"><use href="#i-code" /></svg><span id="modeLabel">编辑</span><svg class="ico caret" aria-hidden="true"><use href="#i-chevron-down" /></svg>
+          </button>
+          <div class="menu-panel" id="modeMenu">
+            <button data-mode="wysiwyg"><b><span data-i18n="所见即所得">所见即所得</span><svg class="ico menu-check" aria-hidden="true"><use href="#i-check" /></svg></b></button>
+            <button data-mode="edit"><b><span data-i18n="编辑模式">编辑模式</span><svg class="ico menu-check" aria-hidden="true"><use href="#i-check" /></svg></b></button>
+            <button data-mode="preview"><b><span data-i18n="预览模式">预览模式</span><svg class="ico menu-check" aria-hidden="true"><use href="#i-check" /></svg></b></button>
+          </div>
+        </div>
+
+        <button class="tb icon-only" id="btnUndo" title="撤销 (Ctrl+Z)" data-i18n-title="撤销 (Ctrl+Z)" disabled><svg class="ico" aria-hidden="true"><use href="#i-undo-2" /></svg></button>
+        <button class="tb icon-only" id="btnRedo" title="重做 (Ctrl+Y)" data-i18n-title="重做 (Ctrl+Y)" disabled><svg class="ico" aria-hidden="true"><use href="#i-redo-2" /></svg></button>
+        <button class="tb icon-only" id="btnFind" title="查找替换 (Ctrl+F)" data-i18n-title="查找替换 (Ctrl+F)"><svg class="ico" aria-hidden="true"><use href="#i-search" /></svg></button>
+        <button class="tb" id="btnSave" title="保存 (Ctrl+S)" data-i18n-title="保存 (Ctrl+S)"><svg class="ico" aria-hidden="true"><use href="#i-save" /></svg><span data-i18n="保存">保存</span></button>
+      </div>
+    </div>
   </header>
 
   <!-- ============ 主区域：大纲 | 编辑 | 预览 ============ -->
@@ -400,105 +429,73 @@
     </aside>
     <div class="splitter" id="outlineSplitter"></div>
 
-    <div class="main-col">
-      <div class="tabbar">
-        <div class="tabs" id="tabs"></div>
-        <button class="tab-add" id="tabAdd" title="新建标签 (Ctrl+T)" data-i18n-title="新建标签 (Ctrl+T)"><svg class="ico" aria-hidden="true"><use href="#i-plus" /></svg></button>
-        <!-- 标签条溢出时才出现（syncTabOverflow）：隐藏滚动条之后，这是唯一能
-             「看见全部标签」的入口。点开的是一份可滚动的清单，不是又一条标签条 -->
-        <button class="tab-add tab-more hidden" id="tabMore" title="全部标签" data-i18n-title="全部标签"><svg class="ico" aria-hidden="true"><use href="#i-chevron-down" /></svg></button>
-        <div class="tabbar-fill" data-tauri-drag-region></div>
-
-        <!-- 工具行只留高频动作（撤销/重做/查找/保存），其余（新建/打开/单栏双栏/大纲/
-             格式化/对比/主题）都在菜单里有，且带勾选状态 —— 宁可省行宽，也不重复摆放。
-             撤销 / 重做常年变灰没人会注意，但真用得上时找不到入口就只能靠记快捷键 -->
-        <div class="toolbar" id="toolbar">
-          <div class="dropdown" id="modeDropdown">
-            <button class="tb" id="btnMode">
-              <svg class="ico" id="modeIcon" aria-hidden="true"><use href="#i-code" /></svg><span id="modeLabel">编辑</span><svg class="ico caret" aria-hidden="true"><use href="#i-chevron-down" /></svg>
+    <div class="main-row">
+      <section class="editor-pane" id="editorPane">
+        <div class="findbar hidden" id="findbar">
+          <!-- 箭头展开替换行：折叠时只有查找，展开后多一行「替换为」。
+               模式开关做成输入框右侧的小方格，不再另起一行复选框 -->
+          <div class="fb-row">
+            <button class="fb icon-only fb-arrow" id="findExpand" title="展开替换（Ctrl+H）" data-i18n-title="展开替换（Ctrl+H）" aria-expanded="false">
+              <svg class="ico" aria-hidden="true"><use href="#i-chevron-right" /></svg>
             </button>
-            <div class="menu-panel" id="modeMenu">
-              <button data-mode="wysiwyg"><b><span data-i18n="所见即所得">所见即所得</span><svg class="ico menu-check" aria-hidden="true"><use href="#i-check" /></svg></b></button>
-              <button data-mode="edit"><b><span data-i18n="编辑模式">编辑模式</span><svg class="ico menu-check" aria-hidden="true"><use href="#i-check" /></svg></b></button>
-              <button data-mode="preview"><b><span data-i18n="预览模式">预览模式</span><svg class="ico menu-check" aria-hidden="true"><use href="#i-check" /></svg></b></button>
-            </div>
+            <span class="fb-field">
+              <textarea id="findInput" rows="1" placeholder="查找" data-i18n-ph="查找" spellcheck="false"></textarea>
+              <button class="fb-mini" id="findNewline" title="插入换行（Ctrl+Enter）" data-i18n-title="插入换行（Ctrl+Enter）">↵</button>
+            </span>
+            <span class="fb-modes">
+              <label class="fb-toggle" title="区分大小写（Alt+C）" data-i18n-title="区分大小写（Alt+C）"><input type="checkbox" id="findCase" /><span>Aa</span></label>
+              <label class="fb-toggle" title="正则表达式（Alt+R）" data-i18n-title="正则表达式（Alt+R）"><input type="checkbox" id="findRegex" /><span class="fb-mono">.*</span></label>
+              <label class="fb-toggle" title="整词匹配（Alt+W）" data-i18n-title="整词匹配（Alt+W）"><input type="checkbox" id="findWord" /><span data-i18n="全词">全词</span></label>
+              <label class="fb-toggle" id="findScopeWrap" title="只在选中的文字里查找" data-i18n-title="只在选中的文字里查找"><input type="checkbox" id="findScope" /><span data-i18n="选区">选区</span></label>
+            </span>
+            <span class="find-count" id="findCount">0/0</span>
+            <button class="fb icon-only" id="findPrev" title="上一个 (Shift+Enter)" data-i18n-title="上一个 (Shift+Enter)"><svg class="ico" aria-hidden="true"><use href="#i-chevron-up" /></svg></button>
+            <button class="fb icon-only" id="findNext" title="下一个 (Enter)" data-i18n-title="下一个 (Enter)"><svg class="ico" aria-hidden="true"><use href="#i-chevron-down" /></svg></button>
+            <button class="fb close" id="findClose" title="关闭 (Esc)" data-i18n-title="关闭 (Esc)"><svg class="ico" aria-hidden="true"><use href="#i-x" /></svg></button>
           </div>
-
-          <button class="tb icon-only" id="btnUndo" title="撤销 (Ctrl+Z)" data-i18n-title="撤销 (Ctrl+Z)" disabled><svg class="ico" aria-hidden="true"><use href="#i-undo-2" /></svg></button>
-          <button class="tb icon-only" id="btnRedo" title="重做 (Ctrl+Y)" data-i18n-title="重做 (Ctrl+Y)" disabled><svg class="ico" aria-hidden="true"><use href="#i-redo-2" /></svg></button>
-          <button class="tb icon-only" id="btnFind" title="查找替换 (Ctrl+F)" data-i18n-title="查找替换 (Ctrl+F)"><svg class="ico" aria-hidden="true"><use href="#i-search" /></svg></button>
-          <button class="tb" id="btnSave" title="保存 (Ctrl+S)" data-i18n-title="保存 (Ctrl+S)"><svg class="ico" aria-hidden="true"><use href="#i-save" /></svg><span data-i18n="保存">保存</span></button>
+          <div class="fb-row fb-replace-row hidden" id="findReplaceRow">
+            <span class="fb-field">
+              <textarea id="replaceInput" rows="1" placeholder="替换为" data-i18n-ph="替换为" spellcheck="false"></textarea>
+              <button class="fb-mini" id="replaceNewline" title="插入换行（Ctrl+Enter）" data-i18n-title="插入换行（Ctrl+Enter）">↵</button>
+            </span>
+            <span class="fb-rep-btns">
+              <button class="fb" id="findReplaceOne" title="替换这一处（Enter）" data-i18n-title="替换这一处（Enter）" data-i18n="替换">替换</button>
+              <button class="fb" id="findReplaceAll" title="全部替换（Alt+A）" data-i18n-title="全部替换（Alt+A）" data-i18n="全部">全部</button>
+            </span>
+          </div>
         </div>
-      </div>
 
-      <div class="main-row">
-        <section class="editor-pane" id="editorPane">
-          <div class="findbar hidden" id="findbar">
-            <!-- 箭头展开替换行：折叠时只有查找，展开后多一行「替换为」。
-                 模式开关做成输入框右侧的小方格，不再另起一行复选框 -->
-            <div class="fb-row">
-              <button class="fb icon-only fb-arrow" id="findExpand" title="展开替换（Ctrl+H）" data-i18n-title="展开替换（Ctrl+H）" aria-expanded="false">
-                <svg class="ico" aria-hidden="true"><use href="#i-chevron-right" /></svg>
-              </button>
-              <span class="fb-field">
-                <textarea id="findInput" rows="1" placeholder="查找" data-i18n-ph="查找" spellcheck="false"></textarea>
-                <button class="fb-mini" id="findNewline" title="插入换行（Ctrl+Enter）" data-i18n-title="插入换行（Ctrl+Enter）">↵</button>
-              </span>
-              <span class="fb-modes">
-                <label class="fb-toggle" title="区分大小写（Alt+C）" data-i18n-title="区分大小写（Alt+C）"><input type="checkbox" id="findCase" /><span>Aa</span></label>
-                <label class="fb-toggle" title="正则表达式（Alt+R）" data-i18n-title="正则表达式（Alt+R）"><input type="checkbox" id="findRegex" /><span class="fb-mono">.*</span></label>
-                <label class="fb-toggle" title="整词匹配（Alt+W）" data-i18n-title="整词匹配（Alt+W）"><input type="checkbox" id="findWord" /><span data-i18n="全词">全词</span></label>
-                <label class="fb-toggle" id="findScopeWrap" title="只在选中的文字里查找" data-i18n-title="只在选中的文字里查找"><input type="checkbox" id="findScope" /><span data-i18n="选区">选区</span></label>
-              </span>
-              <span class="find-count" id="findCount">0/0</span>
-              <button class="fb icon-only" id="findPrev" title="上一个 (Shift+Enter)" data-i18n-title="上一个 (Shift+Enter)"><svg class="ico" aria-hidden="true"><use href="#i-chevron-up" /></svg></button>
-              <button class="fb icon-only" id="findNext" title="下一个 (Enter)" data-i18n-title="下一个 (Enter)"><svg class="ico" aria-hidden="true"><use href="#i-chevron-down" /></svg></button>
-              <button class="fb close" id="findClose" title="关闭 (Esc)" data-i18n-title="关闭 (Esc)"><svg class="ico" aria-hidden="true"><use href="#i-x" /></svg></button>
-            </div>
-            <div class="fb-row fb-replace-row hidden" id="findReplaceRow">
-              <span class="fb-field">
-                <textarea id="replaceInput" rows="1" placeholder="替换为" data-i18n-ph="替换为" spellcheck="false"></textarea>
-                <button class="fb-mini" id="replaceNewline" title="插入换行（Ctrl+Enter）" data-i18n-title="插入换行（Ctrl+Enter）">↵</button>
-              </span>
-              <span class="fb-rep-btns">
-                <button class="fb" id="findReplaceOne" title="替换这一处（Enter）" data-i18n-title="替换这一处（Enter）" data-i18n="替换">替换</button>
-                <button class="fb" id="findReplaceAll" title="全部替换（Alt+A）" data-i18n-title="全部替换（Alt+A）" data-i18n="全部">全部</button>
-              </span>
-            </div>
+        <!-- 属性条：文件有 YAML 头时出现，只读。放在编辑流之外 —— 塞进
+             contenteditable 里就得给它一个块类型，光标、退格合并、虚拟渲染的
+             块下标全要跟着改，代价远大于收益。预览模式不用它，那里属性是正文
+             的一部分，随内容滚动（见 preview.js） -->
+        <div class="propbar hidden" id="propBar"></div>
+
+        <div class="edit-wrap" id="editWrap">
+          <!-- 纯文本 / 代码编辑区：CodeMirror 6 挂在这里（见 js/editor/plain-editor.js）。
+               行号、当前行高亮、语法着色都由它自己管，所以这里不再有 linegutter -->
+          <div id="editor" class="plain-host"></div>
+          <div id="wysiwyg" class="wysiwyg hidden" contenteditable="true" spellcheck="false"></div>
+
+          <!-- 行首块手柄：放在编辑流之外，浏览器选不中、退格删不到。
+               位置由 app.js 按当前块的行盒算，left 落在 .wysiwyg 的左侧留白里 -->
+          <div class="w-handle hidden" id="wHandle">
+            <button class="wh-btn wh-fold hidden" id="whFold" tabindex="-1" title="折叠"><svg class="ico" aria-hidden="true"><use href="#i-chevron-right" /></svg></button>
+            <button class="wh-btn" id="whAdd" tabindex="-1" title="在下方插入" data-i18n-title="在下方插入"><svg class="ico" aria-hidden="true"><use href="#i-plus" /></svg></button>
+            <button class="wh-btn wh-grip" id="whMenu" tabindex="-1" title="块类型" data-i18n-title="块类型"><svg class="ico" aria-hidden="true"><use href="#i-grip-vertical" /></svg></button>
           </div>
+        </div>
 
-          <!-- 属性条：文件有 YAML 头时出现，只读。放在编辑流之外 —— 塞进
-               contenteditable 里就得给它一个块类型，光标、退格合并、虚拟渲染的
-               块下标全要跟着改，代价远大于收益。预览模式不用它，那里属性是正文
-               的一部分，随内容滚动（见 preview.js） -->
-          <div class="propbar hidden" id="propBar"></div>
+        <!-- 非文本文件的查看器：图片 / 音视频 / 字体 / 压缩包 / 十六进制。
+             与编辑器互斥 —— 标签带 viewer 时整个 edit-wrap 收起，这里接管正文区 -->
+        <div class="viewer-pane hidden" id="viewerPane"></div>
+      </section>
 
-          <div class="edit-wrap" id="editWrap">
-            <!-- 纯文本 / 代码编辑区：CodeMirror 6 挂在这里（见 js/editor/plain-editor.js）。
-                 行号、当前行高亮、语法着色都由它自己管，所以这里不再有 linegutter -->
-            <div id="editor" class="plain-host"></div>
-            <div id="wysiwyg" class="wysiwyg hidden" contenteditable="true" spellcheck="false"></div>
+      <div class="splitter" id="midSplitter"></div>
 
-            <!-- 行首块手柄：放在编辑流之外，浏览器选不中、退格删不到。
-                 位置由 app.js 按当前块的行盒算，left 落在 .wysiwyg 的左侧留白里 -->
-            <div class="w-handle hidden" id="wHandle">
-              <button class="wh-btn wh-fold hidden" id="whFold" tabindex="-1" title="折叠"><svg class="ico" aria-hidden="true"><use href="#i-chevron-right" /></svg></button>
-              <button class="wh-btn" id="whAdd" tabindex="-1" title="在下方插入" data-i18n-title="在下方插入"><svg class="ico" aria-hidden="true"><use href="#i-plus" /></svg></button>
-              <button class="wh-btn wh-grip" id="whMenu" tabindex="-1" title="块类型" data-i18n-title="块类型"><svg class="ico" aria-hidden="true"><use href="#i-grip-vertical" /></svg></button>
-            </div>
-          </div>
-
-          <!-- 非文本文件的查看器：图片 / 音视频 / 字体 / 压缩包 / 十六进制。
-               与编辑器互斥 —— 标签带 viewer 时整个 edit-wrap 收起，这里接管正文区 -->
-          <div class="viewer-pane hidden" id="viewerPane"></div>
-        </section>
-
-        <div class="splitter" id="midSplitter"></div>
-
-        <section class="preview-pane" id="previewPane">
-          <div class="preview-body" id="preview"></div>
-        </section>
-      </div>
+      <section class="preview-pane" id="previewPane">
+        <div class="preview-body" id="preview"></div>
+      </section>
     </div>
   </main>
 
