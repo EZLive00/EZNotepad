@@ -1328,6 +1328,7 @@ try {
         const s = getComputedStyle(e); const r = e.getBoundingClientRect();
         return { l: +r.left.toFixed(2), r: +r.right.toFixed(2),
           h: Math.round(r.height), barH: Math.round(bar.height),
+          top: Math.round(r.top - bar.top), bot: Math.round(bar.bottom - r.bottom),
           blw: s.borderLeftWidth, brw: s.borderRightWidth,
           ml: s.marginLeft, radius: s.borderTopLeftRadius };
       });
@@ -1343,8 +1344,11 @@ try {
       JSON.stringify(g));
     ok('标签是圆角卡片（不是直角块）',
       g.every(x => parseFloat(x.radius) >= 4), JSON.stringify(g.map((x) => x.radius)));
-    ok('标签不撑满整行，顶上留出标签行的 4px 内边距',
-      g.every(x => x.barH - x.h >= 3), JSON.stringify(g.map((x) => [x.barH, x.h])));
+    /* 卡片必须比行矮，且**上下都**留缝：只留上面那 4px 就是 bug ——
+       `.tabs` 带 overflow-y: hidden，卡片撑到行底时一圈描边的下半边会被裁掉，
+       看起来只有左右两条竖线（用户报的「像半截边框」） */
+    ok('标签不撑满整行：上下都留 ≥3px（半圈描边被裁就是这里失守）',
+      g.every(x => x.top >= 3 && x.bot >= 3), JSON.stringify(g.map((x) => [x.top, x.bot])));
   }
 
   // ---- 内嵌终端：只验「接线在不在」，pty 那半截真机才测得到 ----

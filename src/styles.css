@@ -461,19 +461,21 @@ body.win-blur .brand-mark { filter: saturate(.55) brightness(.96); }
 /* 标签行是独立的一行，横跨整个窗口、压在侧栏与正文之上（与旧版同位置）。
    它属于「窗口那一层」，和标题栏一样不铺底色 —— 标签自己是浮在这层上的卡片，
    底色交给 body 的缝色，才有「块」的边界。
-   ⛔ 别给它铺 --bg-side：灰面与纸面只差 3 阶，卡片会糊在行里（1.5.7 之前的毛病） */
+   ⛔ 别给它铺 --bg-side：灰面与纸面只差 3 阶，卡片会糊在行里（1.5.7 之前的毛病）
+   ⛔ 也别给栏加纵向 padding：留白由「卡片比行矮 8px、居中」来给（见 .tab 的 height），
+      栏自己留 padding 反而会把卡片顶到一侧，上下就变成 4+0 而不是 4+4 */
 .tabbar {
   height: 34px;
   display: flex; align-items: center; gap: 2px;
-  padding: 4px 6px 0;
+  padding: 0 6px;
   background: transparent;
 }
 .tabs {
   display: flex; gap: 0; overflow-x: auto; overflow-y: hidden;
   scrollbar-width: none; min-width: 0; flex: 0 1 auto;
-  /* 撑满标签行的内容高度（34 − 4 内边距 = 30），标签自己是圆角卡片 */
+  /* 撑满标签行（34），卡片在里面纵向居中 —— 卡片 26 + 上下各 4 的缝 */
   align-self: stretch;
-  align-items: stretch;
+  align-items: center;
 }
 .tabs::-webkit-scrollbar { display: none; }
 .tabbar-fill { flex: 1; align-self: stretch; min-width: 12px; }
@@ -487,6 +489,10 @@ body.win-blur .brand-mark { filter: saturate(.55) brightness(.96); }
       「一眼看见」的状态。 */
 .tab {
   display: flex; align-items: center; gap: 5px;
+  /* 26 = 34(行高) − 上下各 4 的缝。卡片比行矮是必须的：
+     .tabs 为了横向滚动带 overflow-y: hidden，卡片一旦撑满整行，
+     画在卡片外面的那圈描边就会被上下裁掉，只剩左右两条竖线（看着像半截边框） */
+  height: 26px;
   /* 左右不对称是故意的：右边有 18px 的关闭键替我们撑住视觉边界，左边只有字 */
   padding: 0 5px 0 8px;
   border: none;

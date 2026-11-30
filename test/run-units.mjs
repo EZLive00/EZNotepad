@@ -1071,30 +1071,32 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
 
 /* ---------- 标签条：四个方向的留白都有上限 ----------
    用户的原话是「每个标签页的上下左右都有挺大的空间可以压缩，尤其是左边」。
-   这些数字不是审美，是三个物理量的余量：字行盒 16px、关闭键 18px、标签行 30px。
+   这些数字不是审美，是三个物理量的余量：字行盒 16px、关闭键 18px、标签行的高度。
    改任何一格都要重新量，所以这里钉上限而不是钉具体像素值。 */
 {
   const css = fs.readFileSync('src/styles.css', 'utf8');
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
   const bar = /\.tabbar\s*\{([^}]*)\}/.exec(css);
   const tab = /^\.tab\s*\{([^}]*)\}/m.exec(css);
   const num = (s, re) => {
-    const m = re.exec(s);
+    const m = re.exec(strip(s));
     return m ? Number(m[1]) : NaN;
   };
   const barH = num(bar[1], /height:\s*(\d+)px/);
-  const pad = /padding:\s*0 (\d+)px 0 (\d+)px/.exec(tab[1]);
-  /* 标签行 34 = 4px 上内边距 + 30px 标签。该守的还是 30 那条上限：
-     12 号字 / 16 行盒 / 18 关闭键算出来的标签高度；多出的 4px 只是卡片
-     与岛顶之间的呼吸，不能算进标签本身 */
-  const padTop = num(bar[1], /padding:\s*(\d+)px/);
-  ok('标签行高 − 上内边距 ≤ 30（标签本身仍守那条上限）',
-    barH - (Number.isNaN(padTop) ? 0 : padTop) <= 30 && barH >= 32, `${barH} − ${padTop}`);
-  ok('标签栏左右各 6、上留 4（岛的标签行要有上内边距，左右对称）',
-    /padding:\s*4px 6px 0;/.test(bar[1]));
+  const tabH = num(tab[1], /height:\s*(\d+)px/);
+  const pad = /padding:\s*0 (\d+)px 0 (\d+)px/.exec(strip(tab[1]));
+  /* 卡片必须比行矮：`.tabs` 为了横向滚动带 `overflow-y: hidden`，
+     卡片一旦撑满整行（height: 100% / 靠 stretch），画在卡片外的那圈 1px
+     描边就被上下裁掉，只剩左右两条竖线 —— 2026-11-30 用户报的「半截边框」。
+     所以这里钉两件事：行高封顶 34，卡片比行至少矮 6（上下各 ≥3 给描边留落处） */
+  ok('标签行 ≤ 34，卡片比行至少矮 6（上下各 ≥3，描边才不被 overflow 裁掉）',
+    barH <= 34 && barH >= 32 && tabH > 0 && tabH <= barH - 6, `${barH} / ${tabH}`);
+  ok('标签栏纵向不写内边距、左右对称 6（留白靠卡片居中，不靠栏 padding）',
+    /padding:\s*0 6px;/.test(strip(bar[1])));
+  ok('标签条纵向居中（卡片自己被摆中间，而不是被 padding 顶到某一侧）',
+    /\.tabs\s*\{[^}]*align-items:\s*center/.test(css));
   ok('标签内边距左 ≤ 8、右 ≤ 5（左边只有字，右边有 18px 关闭键撑边界）',
     !!pad && Number(pad[2]) <= 8 && Number(pad[1]) <= 5, pad ? pad[0] : '缺 padding');
-  ok('标签不自己写高度，靠 stretch 撑满（写了就会在上下多出空隙）',
-    !/(^|[;\s])height:/.test(tab[1].replace(/\/\*[\s\S]*?\*\//g, '')));
   ok('关闭键仍有 18×18（缩它就是缩热区，别为了宽度动它）',
     /\.tab-close\s*\{[^}]*width:\s*18px;\s*height:\s*18px/.test(css));
   ok('文件名最大宽与内边距自洽：133 − 8 − 5 − 18 − 5 − 0.5 ≈ 96',

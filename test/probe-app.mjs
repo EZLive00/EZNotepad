@@ -2754,7 +2754,7 @@ try {
       JSON.stringify(emptyRoots));
   }
 
-  /* ---- I4. 标签是卡片：不画线、之间有 1px 缝、四角圆 ----
+  /* ---- I4. 标签是卡片：不画线、之间有 1px 缝、四角圆、上下各留一道缝 ----
      真机 WebView2 会取整亚像素，所以断言只看 computed 的边框宽度、
      相邻 rect 的间距与圆角半径，不拿 CSS 里写的数字当真。 */
   {
@@ -2762,9 +2762,11 @@ try {
     await sleep(450);
     const tg = await ev(`(() => {
       const ts = [...document.querySelectorAll('.tabs .tab')];
+      const bar = document.querySelector('.tabbar').getBoundingClientRect();
       return ts.slice(-3).map(e => {
         const s = getComputedStyle(e); const r = e.getBoundingClientRect();
         return { l: +r.left.toFixed(2), r: +r.right.toFixed(2),
+          top: +(r.top - bar.top).toFixed(2), bot: +(bar.bottom - r.bottom).toFixed(2),
           blw: s.borderLeftWidth, brw: s.borderRightWidth,
           ml: s.marginLeft, radius: s.borderTopLeftRadius,
           act: e.classList.contains('active') };
@@ -2773,6 +2775,11 @@ try {
     ok('真机：标签一条边框线都不画',
       tg.length >= 3 && tg.every(x => parseFloat(x.blw) === 0 && parseFloat(x.brw) === 0),
       JSON.stringify(tg));
+    /* 卡片必须比行矮：`.tabs` 为了横向滚动带 overflow-y: hidden，
+       卡片一旦撑满整行，画在卡片外的那圈描边就被上下裁掉，
+       只剩左右两条竖线 —— 用户一眼看出「像半截边框」的那个 bug */
+    ok('真机：卡片上下都给描边留了落处（各 ≥ 3px）',
+      tg.length >= 3 && tg.every(x => x.top >= 3 && x.bot >= 3), JSON.stringify(tg));
     ok('真机：相邻标签之间留 1px 缝（不相接、不重叠）',
       tg.slice(1).every((x, i) => {
         const gap = x.l - tg[i].r;
