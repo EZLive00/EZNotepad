@@ -1173,6 +1173,34 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
       && /syncCellRing\(\)/.test(wys) && wys.includes('w-cell-on'));
 }
 
+/* ---------- 查找高亮：两层都写实底，当前匹配的字色不跟主题翻 ----------
+   用户 2026-11-30 报「查找时，匹配到内容，高亮颜色很浅，看不清」。两条原因：
+   ① 全部匹配是 30%（深色 20%）半透明琥珀，叠在纸面上只剩一层奶油色；
+   ② 当前匹配的底色是实黄，字色却取 var(--gray-12) —— 深色主题下那是近白，
+      黄底配白字几乎读不出来。 */
+{
+  const css = fs.readFileSync('src/styles.css', 'utf8');
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+  const all = (/::highlight\(sn-find\)\s*\{([^}]*)\}/.exec(css) || [])[1] || '';
+  const cur = (/::highlight\(sn-find-cur\)\s*\{([^}]*)\}/.exec(css) || [])[1] || '';
+  ok('全部匹配用实底 + 字色，不再半透明叠色',
+    /background-color:\s*var\(--find-bg\)/.test(strip(all))
+      && /color:\s*var\(--find-fg\)/.test(strip(all))
+      && !/color-mix/.test(strip(all)));
+  ok('当前匹配的字色固定（深色下 --gray-12 是近白，黄底配白字看不见）',
+    /background-color:\s*var\(--find-cur-bg\)/.test(strip(cur))
+      && /color:\s*var\(--find-cur-fg\)/.test(strip(cur))
+      && !/--gray-12/.test(strip(cur)));
+  ok('深浅各一套：浅色明黄底、深色暗琥珀实底',
+    (css.match(/--find-bg:\s*#ffe066/g) || []).length === 1
+      && (css.match(/--find-bg:\s*#6b5210/g) || []).length === 1);
+  /* 查找命中不复用 ==高亮== 的 --mark-bg：两者语义不同（一个是临时状态，
+     一个是正文内容），共用一个令牌会让以后调其中一边时误伤另一边 */
+  ok('查找命中不复用 --mark-bg 令牌',
+    !/--find-bg:\s*var\(--mark-bg\)/.test(css)
+      && !/--find-bg:\s*var\(--amber-4\)/.test(css));
+}
+
 /* ---------- 两个产品的代码边界（《架构设计》§1.1）----------
    知识库专属代码只许待在 src/js/kb/，方向恒为 kb/ → 内核。内核一旦反向引用，
    那个提交就不能 cherry-pick 回 main 了 —— 反哺通道当场断掉，而且是静默断掉。

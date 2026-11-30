@@ -71,6 +71,16 @@ body[data-theme="light"] {
   --red-3: #feebec;   --red-9: #e5484d;   --red-10: #dc3e42; --red-11: #ce2c31;
   --amber-3: #fff7c2; --amber-4: #ffee9c; --amber-9: #ffc53d; --amber-11: #ab6400;
   --blue-3: #edf6ff;  --blue-9: #0090ff;  --blue-11: #0d74ce;
+
+  /* 查找高亮：全部匹配用**实在的明黄底**，不用半透明 ——
+     30% 的琥珀叠在纸面上只剩一层奶油色，用户 2026-11-30 报「颜色很浅，看不清」。
+     当前匹配是琥珀实底 + **固定深字**（和橙色的「选区」区分开）。
+     ⛔ 字色不能跟着主题走：深色下 --gray-12 是近白，黄底配白字读不出来。
+     ⛔ 也别直接取 --mark-bg：那是 ==高亮== 的语义色（amber-4 浅黄），
+        查找命中会和文档里自己标的高亮糊成一片。三档要拉开：
+        mark（最浅）< 全部匹配 < 当前匹配。 */
+  --find-bg: #ffe066;     --find-fg: #1c2024;
+  --find-cur-bg: #ffb224; --find-cur-fg: #1c2024;
   --violet-11: #6550b9; --purple-11: #8145b5;
   --teal-11: #008573;   --orange-11: #cc4e00;
 
@@ -226,6 +236,11 @@ body[data-theme="dark"] {
   --red-3: #3b1219;   --red-9: #e5484d;   --red-10: #ec5d5e; --red-11: #ff9592;
   --amber-3: #302008; --amber-4: #3f2700; --amber-9: #ffc53d; --amber-11: #ffca16;
   --blue-3: #0d2847;  --blue-9: #0090ff;  --blue-11: #70b8ff;
+
+  /* 查找高亮：半透明琥珀叠在深底上只剩一团暗棕，看不出边界 —— 改暗琥珀实底 + 浅字。
+     当前匹配取亮黄 + 深字（黄底永远是浅底，字色不跟主题翻）。 */
+  --find-bg: #6b5210;     --find-fg: #f2f3f5;
+  --find-cur-bg: #ffc53d; --find-cur-fg: #1c2024;
   --violet-11: #baa7ff; --purple-11: #d19dff;
   --teal-11: #0bd8b6;   --orange-11: #ffa057;
 
@@ -1450,12 +1465,11 @@ input[type="search"] { cursor: var(--cur-text), text; }
 
 /* 查找高亮走 CSS Custom Highlight API：往 contenteditable 里插 <mark>
    会毁掉行内结构和光标，所以只在渲染层上色。
-   当前匹配用琥珀色实底（和橙色的「选区」区分开），其余匹配淡黄底。 */
-/* 全部匹配 = 半透明黄；当前这一条 = 实黄 + 深字。都从 amber 阶上取，
-   两种主题共用一套，不再各写一份 rgba */
-::highlight(sn-find) { background-color: color-mix(in srgb, var(--amber-9) 30%, transparent); }
-::highlight(sn-find-cur) { background-color: var(--amber-9); color: var(--gray-12); }
-body[data-theme="dark"] ::highlight(sn-find) { background-color: color-mix(in srgb, var(--amber-9) 20%, transparent); }
+   两层都写死底色和字色（Custom Highlight 只认 color / background-color 这类
+   绘制属性）：浅黄底配深字、暗琥珀底配浅字，由 --find-* 按主题切；
+   当前匹配的**字色固定深色**，因为它的底永远是那块亮黄。 */
+::highlight(sn-find) { background-color: var(--find-bg); color: var(--find-fg); }
+::highlight(sn-find-cur) { background-color: var(--find-cur-bg); color: var(--find-cur-fg); }
 
 /* 选中一段文字时，把当前文档里相同的文字一并标出来（纯视图，不动 DOM）。
    和 CM6 的 .cm-selectionMatch 共用 --sel-match-bg，两种编辑模式看起来是一套；
