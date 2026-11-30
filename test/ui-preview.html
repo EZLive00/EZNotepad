@@ -45,7 +45,9 @@ $('#tabs').innerHTML = tabs.map((t) => `
   </div>`).join('');
 
 // ---- 菜单 ----
-$('#menubar').innerHTML = ['文件', '编辑', '格式', '视图', '帮助']
+// 照抄 src/js/app.js 的 menuTree() 顶层十项（菜单项本身由 appmenu.js 建，这里只要
+// 站得住的标题）。⛔ 别省成五项：截图会被当成「菜单少功能了」的证据
+$('#menubar').innerHTML = ['文件', '编辑', '格式', '插入', '视图', '工具', '设置', '帮助', '速记', '对比']
   .map((n) => `<button class="am-btn">${n}</button>`).join('');
 
 // ---- 大纲 ----
