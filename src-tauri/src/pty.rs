@@ -195,6 +195,13 @@ fn which(name: &str) -> Option<String> {
     None
 }
 
+/// 环境变量里那个目录 —— 必须真的存在才认（不存在的目录会让 spawn 直接失败）
+fn env_dir(name: &str) -> Option<std::path::PathBuf> {
+    std::env::var_os(name)
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir())
+}
+
 fn shell_args(id: &str) -> Vec<String> {
     match id {
         "powershell" | "pwsh" => vec!["-NoLogo".to_string()],
@@ -228,12 +235,19 @@ fn open_session(
     for a in shell_args(shell) {
         cmd.arg(a);
     }
-    if let Some(dir) = cwd.filter(|d| !d.trim().is_empty()) {
-        let p = std::path::Path::new(dir);
-        if p.is_dir() {
-            cmd.cwd(p);
-        }
-    }
+    /* 起点目录一定要给。portable-pty 在 cwd 为 None 时会退到 USERPROFILE，
+       而 USERPROFILE 也拿不到时它干脆不设 lpCurrentDirectory —— 子进程就继承
+       本进程的 CWD。GUI 程序被安装器 / 计划任务拉起时，那个目录可能是早就
+       删掉的临时目录（CreateProcess 会以 267 失败，界面上就是「终端一片空白」）
+       或 System32。所以这里自己兜到底，绝不留空。 */
+    let dir = cwd
+        .filter(|d| !d.trim().is_empty())
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(|| env_dir("USERPROFILE"))
+        .or_else(|| env_dir("SystemRoot"))
+        .unwrap_or_else(|| std::path::PathBuf::from("C:\\"));
+    cmd.cwd(&dir);
     cmd.env("TERM", "xterm-256color");
 
     let child = pair

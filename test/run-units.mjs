@@ -342,6 +342,13 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
     app.includes('const maxTop = Math.max(0, n * OUTLINE_ROW - h)')
       && app.includes('list.scrollTop > maxTop')
       && app.includes('Math.max(start, Math.ceil'));
+  /* 缓存的可视高度必须跟着盒子走：开 / 关终端、拖终端上边缘都只改侧栏高度，
+     window.resize 一次都不发。缓存不失效时铺出来的那一段短于真实视口 ——
+     底部空白，往下滚也补不上（每次滚动仍按旧高度重算）。 */
+  ok('大纲视口高度跟着侧栏盒子走（不止窗口 resize）',
+    app.includes('new ResizeObserver')
+      && app.includes('outlineRO.observe(el.outlineList)')
+      && app.includes('Math.abs(h - outlineViewH) < 2'));
   ok('明暗两套主题都定义了当前行底与匹配底',
     (css.match(/--active-line-bg:/g) || []).length === 2
       && (css.match(/--sel-match-bg:/g) || []).length === 2);
@@ -870,11 +877,19 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
       && wys.includes('e.stopPropagation()'));
   ok('点别处取消块选中，但手柄与块菜单豁免',
     wys.includes("document.addEventListener('pointerdown'")
-      && wys.includes('t.closest(\'.w-block[data-type="hr"]\')')
+      /* ⛔ 别写成 `!wys.includes("t.closest('.w-block[data-type=\"hr\"]')")`：
+         `e.target.closest(...)` 的结尾刚好也是 `t.closest(...)`，那条判据永远为假 */
+      && !wys.includes("if (t && t.closest && t.closest('.w-block[data-type=\"hr\"]')) return;")
       && wys.includes("t.closest('.w-handle') || t.closest('.w-bmenu')"));
-  ok('分割线有块手柄，块菜单只给能兑现的删除',
+  ok('点中分割线不进块选中态，光标交给紧邻正文',
+    wys.includes('if (!this.caretAcrossHr(hr))')
+      && wys.includes('if (!this.caretAcrossHr(hrHit))')
+      && !wys.includes('this.selectBlock(hrHit)'));
+  ok('点击分割线的落点：先线下方开头，文末才退回上一块末尾',
+    /caretAcrossHr\(block\) \{[\s\S]*?siblingVisible\(block, 1\)[\s\S]*?siblingVisible\(block, -1\)/.test(wys));
+  ok('分割线有块手柄，「＋」仍是完整插入面板，只有转换面板收成删除',
     !app.includes("if (block.dataset.type === 'hr') return hideHandle();")
-      && app.includes("if (handleBlock.dataset.type === 'hr')"));
+      && app.includes("if (handleBlock.dataset.type === 'hr' && mode !== 'insert')"));
   ok('整批重渲染 / 清视图时块选中态作废',
     wys.includes('旧块已被整批换掉') && app.includes('wys.clearBlockSel();'));
   ok('分割线有真实可点高度与独立选中态',
@@ -1088,9 +1103,12 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
   /* 卡片必须比行矮：`.tabs` 为了横向滚动带 `overflow-y: hidden`，
      卡片一旦撑满整行（height: 100% / 靠 stretch），画在卡片外的那圈 1px
      描边就被上下裁掉，只剩左右两条竖线 —— 2026-11-30 用户报的「半截边框」。
-     所以这里钉两件事：行高封顶 34，卡片比行至少矮 6（上下各 ≥3 给描边留落处） */
-  ok('标签行 ≤ 34，卡片比行至少矮 6（上下各 ≥3，描边才不被 overflow 裁掉）',
-    barH <= 34 && barH >= 32 && tabH > 0 && tabH <= barH - 6, `${barH} / ${tabH}`);
+     所以这里钉两件事：行高封顶 34、不高于 30（2.0.1 起上下各留 2：1px 描边
+     之外还剩 1px 缝色，再多就是白占正文高度），卡片比行至少矮 4。
+     ⛔ 3 是曾经的写法（行 34 / 卡 26 上下各 4）。改小留白时别把它当成
+        「描边要 3px 才画得出来」—— 描边只有 1px，2px 就够，留 1px 余量。 */
+  ok('标签行 28–34，卡片比行至少矮 4（上下各 ≥2，描边才不被 overflow 裁掉）',
+    barH <= 34 && barH >= 28 && tabH > 0 && tabH <= barH - 4, `${barH} / ${tabH}`);
   ok('标签栏纵向不写内边距、左右对称 6（留白靠卡片居中，不靠栏 padding）',
     /padding:\s*0 6px;/.test(strip(bar[1])));
   ok('标签条纵向居中（卡片自己被摆中间，而不是被 padding 顶到某一侧）',
@@ -1101,6 +1119,32 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
     /\.tab-close\s*\{[^}]*width:\s*18px;\s*height:\s*18px/.test(css));
   ok('文件名最大宽与内边距自洽：133 − 8 − 5 − 18 − 5 − 0.5 ≈ 96',
     /\.tab-name\s*\{[^}]*max-width:\s*96px/.test(css));
+}
+
+/* ---------- 终端面板：岛内也是「块 + 缝」，不画线 ----------
+   用户原话：「终端的样式优化一下，不要分割线了，块状显示就能分开了」。
+   判据落在两处：头部不许有 border-bottom，终端自己必须是一块（凹底 + 圆角 +
+   半像素轮廓）；滚动条要和全站同一套（11px 轨道 + 2.5px 透明边 = 6px 视觉宽），
+   ⛔ 别再写 8px 的实心滑块 —— 那比正文里的滚动条粗一圈，在终端里特别显眼。 */
+{
+  const css = fs.readFileSync('src/styles.css', 'utf8');
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+  const head = /^\.term-head\s*\{([^}]*)\}/m.exec(css);
+  const body = /^\.term-body\s*\{([^}]*)\}/m.exec(css);
+  ok('终端头部不画分隔线（和终端那块之间留 4px 缝）',
+    !!head && !/border-bottom/.test(strip(head[1])));
+  ok('终端自己是一块：凹底 + 圆角 + 半像素轮廓',
+    !!body && /background:\s*var\(--bg-well\)/.test(strip(body[1]))
+      && /border-radius/.test(strip(body[1])) && /box-shadow/.test(strip(body[1])));
+  /* ⚠️ 这个 xterm 用的是 VS Code 那套自绘滚动条（`.scrollbar > .slider`），
+     ::-webkit-scrollbar 那组只是兜底。真正在屏幕上的是 6px 的滑块 */
+  ok('终端滚动条与全站同口径（自绘滑块 6px + --scroll）',
+    /\.scrollbar\.vertical > \.slider\s*\{[^}]*width:\s*6px !important/.test(css)
+      && /\.scrollbar\.vertical > \.slider\s*\{[^}]*background:\s*var\(--scroll\)/.test(css)
+      && /\.xterm-viewport::-webkit-scrollbar\s*\{[^}]*width:\s*11px/.test(css));
+  /* 起不来时不能留一块空白面板：pty_open 失败要把原因写进 .term-err */
+  ok('终端启动失败把原因写在面板里（不留空白）',
+    /\.term-err\s*\{/.test(css) && /showTermError\(e, cwd\)/.test(fs.readFileSync('src/js/term.js', 'utf8')));
 }
 
 /* ---------- 两个产品的代码边界（《架构设计》§1.1）----------

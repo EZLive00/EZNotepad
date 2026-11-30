@@ -35,6 +35,12 @@ let bodyEl = null;
 let myLabel = 'main';
 /** 由 app.js 注入：当前该在哪个目录开终端（当前文档所在目录 / 侧栏第一个根） */
 let getCwd = () => '';
+/** 都没有时的兜底起点：用户主目录。
+ *  ⛔ 绝不把「进程继承来的工作目录」留给 shell —— GUI 程序被安装器、计划任务、
+ *     开始菜单拉起时，那个目录可能是安装器的临时目录（早就删了）或 System32。
+ *     前者让 CreateProcess 直接以 267 失败（表现是「终端一片空白」），后者让用户
+ *     在 `C:\Windows\System32>` 里敲命令。这条路径由后端给，前端只管兜住。 */
+let homeDir = '';
 
 const views = new Map();   // id -> view
 let active = null;
@@ -119,6 +125,33 @@ function showPanel(on) {
   }
 }
 
+/* ---------------- 起不来时的那张说明 ---------------- */
+
+function clearTermError() {
+  bodyEl?.querySelector('.term-err')?.remove();
+}
+
+/** 把「为什么没有提示符」写在面板里。
+ *  参数是已经过 localizeError 的 Error（backend.js 是唯一出口，message 就是人话），
+ *  所以这里不另造文案：写原话 + 起点目录，用户能自己判断是路径还是权限。
+ *  面板空着等于「不知道发生了什么」，比报错更糟。 */
+function showTermError(e, cwd) {
+  /* 已经有能用的终端时别把说明盖在它上面：那一块看着就像终端坏了。
+     这种情况 toast 已经说了，面板里保持原样 */
+  if (!bodyEl || views.size) return;
+  const box = document.createElement('div');
+  box.className = 'term-err';
+  const why = document.createElement('b');
+  why.textContent = (e && e.message) || String(e);
+  box.appendChild(why);
+  if (cwd) {
+    const p = document.createElement('code');
+    p.textContent = cwd;
+    box.appendChild(p);
+  }
+  bodyEl.appendChild(box);
+}
+
 export function termVisible() {
   return !!(panel && !panel.classList.contains('hidden'));
 }
@@ -172,7 +205,10 @@ export async function openTerm(opts = {}) {
 
   const shell = opts.shell || settings.termShell || 'powershell';
   const admin = !!opts.admin;
-  const cwd = opts.cwd || getCwd() || '';
+  /* 三级起点：调用方指定的 → 当前文档 / 侧栏根 → 主目录。一定非空 */
+  const cwd = opts.cwd || getCwd() || homeDir || '';
+
+  clearTermError();
 
   const host = document.createElement('div');
   host.className = 'term-host';
@@ -209,6 +245,13 @@ export async function openTerm(opts = {}) {
     // ⚠️ 这个字段一漏，标签上写着「（管理员）」而跑的是普通会话 ——
     // 界面看不出来，只有数一下进程数才发现没有 helper
     admin,
+  }).catch((e) => {
+    /* 起不来也不能留一块空白终端：面板已经亮出来了，用户只看到一片纸色，
+       分不清是「正在加载」还是「坏了」。把 xterm 收掉，原因写进面板里。 */
+    term.dispose();
+    host.remove();
+    showTermError(e, cwd);
+    throw e;             // 外层的 toast 照旧（右下角那一条），两处说的是同一件事
   });
   view.id = id;
   views.set(id, view);
@@ -393,6 +436,8 @@ async function ensurePanel() {
   // 单独的测试夹具里没有这块 DOM：没有就不接，别让 boot 挂掉
   if (!panel || !tabsEl || !bodyEl) return;
   myLabel = await win.label();
+  // 兜底起点。后端只读 USERPROFILE，取不到就空着（pty 那边还有一层兜底）
+  homeDir = await be.homeDir().catch(() => '');
 
   document.getElementById('termHide').addEventListener('click', () => toggleTerm());
   document.getElementById('termMore').addEventListener('click', (e) => {

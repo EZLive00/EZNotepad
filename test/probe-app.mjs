@@ -2777,9 +2777,10 @@ try {
       JSON.stringify(tg));
     /* 卡片必须比行矮：`.tabs` 为了横向滚动带 overflow-y: hidden，
        卡片一旦撑满整行，画在卡片外的那圈描边就被上下裁掉，
-       只剩左右两条竖线 —— 用户一眼看出「像半截边框」的那个 bug */
-    ok('真机：卡片上下都给描边留了落处（各 ≥ 3px）',
-      tg.length >= 3 && tg.every(x => x.top >= 3 && x.bot >= 3), JSON.stringify(tg));
+       只剩左右两条竖线 —— 用户一眼看出「像半截边框」的那个 bug。
+       2.0.1 起留白收到上下各 2：1px 描边之外还有 1px 缝色，再多就是白占高度 */
+    ok('真机：卡片上下都给描边留了落处（各 ≥ 2px）',
+      tg.length >= 3 && tg.every(x => x.top >= 2 && x.bot >= 2), JSON.stringify(tg));
     ok('真机：相邻标签之间留 1px 缝（不相接、不重叠）',
       tg.slice(1).every((x, i) => {
         const gap = x.l - tg[i].r;
@@ -2954,21 +2955,69 @@ try {
       b2 === JSON.stringify(['h1:T', 'p:甲', 'hr:', 'p:乙'])
         && (await ev(`window.__snp.editor.blockSel?.dataset.type || ''`)) === 'hr', b2);
 
+    /* 先退出选择模式：真实用户去点线的时候并不在模式里（模式里点线是扩选） */
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 27, code: 'Escape', key: 'Escape' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', windowsVirtualKeyCode: 27, code: 'Escape', key: 'Escape' });
+    await sleep(260);
+    ok('真机：Esc 退出块选中', (await ev(`window.__snp.editor.blockSel ? 1 : 0`)) === 0);
+
+    /* 2.0.1：点中分割线不再进块选中态 —— 那圈浅橙底会被读成「这根线被选中了」，
+       而用户只是点了一下。光标交给线下方那一行，按键照旧落在编辑区里。 */
     const hrRect = await ev(`(() => { const h = document.querySelector('#wysiwyg .w-hr'); const b = h.getBoundingClientRect(); return JSON.stringify({ x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }); })()`);
     const q = JSON.parse(hrRect);
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: q.x, y: q.y, button: 'left', clickCount: 1, buttons: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: q.x, y: q.y, button: 'left', clickCount: 1, buttons: 0 });
+    await sleep(300);
+    const hrClick = JSON.parse(await ev(`(() => {
+      const s = getSelection(); const n = s.anchorNode;
+      const el = n && (n.nodeType === 1 ? n : n.parentElement);
+      const b = el && el.closest ? el.closest('#wysiwyg > .w-block') : null;
+      return JSON.stringify({
+        type: b ? b.dataset.type : 'none', text: b ? b.textContent.trim() : '',
+        sel: window.__snp.editor.blockSel ? window.__snp.editor.blockSel.dataset.type : '',
+        painted: document.querySelectorAll('#wysiwyg .w-hr.w-sel').length,
+      });
+    })()`));
+    ok('真机：点中分割线不进块选中态，光标落到线下方那一行',
+      hrClick.sel === '' && hrClick.painted === 0
+        && hrClick.type === 'p' && hrClick.text === '乙', JSON.stringify(hrClick));
+
+    /* 「＋」要给整套插入面板 —— 只剩一条「删除这一块」等于把这个入口做废了 */
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: q.x, y: q.y, buttons: 0 });
+    await sleep(260);
+    const plusBox = JSON.parse(await ev(`(() => {
+      const b = document.getElementById('whAdd').getBoundingClientRect();
+      return JSON.stringify({ x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2),
+        shown: !document.getElementById('wHandle').classList.contains('hidden') });
+    })()`));
+    ok('真机：鼠标压在分割线上，块手柄出现', plusBox.shown === true, JSON.stringify(plusBox));
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: plusBox.x, y: plusBox.y, button: 'left', clickCount: 1, buttons: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: plusBox.x, y: plusBox.y, button: 'left', clickCount: 1, buttons: 0 });
+    await sleep(300);
+    const hrMenu = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('#wBlockMenu .bm-item')].map((b) => b.textContent.trim()))`));
+    ok('真机：分割线的「＋」是完整插入面板，不只剩删除',
+      hrMenu.some((t) => t.includes('插入空行')) && hrMenu.some((t) => t.includes('表格'))
+        && !hrMenu.some((t) => t.includes('删除这一块')), JSON.stringify(hrMenu));
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 27, code: 'Escape', key: 'Escape' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', windowsVirtualKeyCode: 27, code: 'Escape', key: 'Escape' });
+    await sleep(260);
+
+    /* 删线的入口：线下方那行行首退格 —— 第一下只给可见反馈（线被选中），
+       第二下才删。⛔ 别指望「点一下线就能删」，那个入口已经去掉了。 */
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 8, code: 'Backspace', key: 'Backspace' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', windowsVirtualKeyCode: 8, code: 'Backspace', key: 'Backspace' });
     await sleep(280);
-    ok('真机：点中分割线能选中并给出可见选中态',
-      (await ev(`window.__snp.editor.blockSel?.dataset.type || ''`)) === 'hr'
-        && (await ev(`document.querySelectorAll('#wysiwyg .w-hr.w-sel').length`)) === 1);
-    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 46, code: 'Delete', key: 'Delete' });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', windowsVirtualKeyCode: 46, code: 'Delete', key: 'Delete' });
-    await sleep(320);
     const b3 = await blocks();
-    ok('真机：选中后按 Delete 删掉整块分割线',
-      b3 === JSON.stringify(['h1:T', 'p:甲', 'p:乙'])
-        && !(await ev(`window.__snp.getEditorText()`)).includes('---'), b3);
+    ok('真机：线下方行首退格一次只选中线，不删',
+      b3 === JSON.stringify(['h1:T', 'p:甲', 'hr:', 'p:乙'])
+        && (await ev(`window.__snp.editor.blockSel?.dataset.type || ''`)) === 'hr', b3);
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 8, code: 'Backspace', key: 'Backspace' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', windowsVirtualKeyCode: 8, code: 'Backspace', key: 'Backspace' });
+    await sleep(320);
+    const b4 = await blocks();
+    ok('真机：再退格一次才删掉整块分割线',
+      b4 === JSON.stringify(['h1:T', 'p:甲', 'p:乙'])
+        && !(await ev(`window.__snp.getEditorText()`)).includes('---'), b4);
 
     /* 合并窗口在 Rust 侧，只有真调后端才验得到。用唯一路径，免得历次探针
        留下的快照混进条数。这里存的是「即将被覆盖的旧版」，所以合并应当跳过、

@@ -1447,16 +1447,16 @@ export class WysiwygEditor {
       if (!this.blockSel || !this.blockSel.isConnected) return;
       if (this.handleBlockSelKey(e)) e.stopPropagation();
     }, true);
-    /* 点别处就取消块选中：点线本身由 handlePointerDown 重新选中，
-       手柄与块菜单要点这一块，必须豁免。不能只判「编辑区内」——
-       点在其它段落上一样该取消。 */
+    /* 点别处就取消块选中：手柄与块菜单要点这一块，必须豁免。不能只判
+       「编辑区内」—— 点在其它段落上一样该取消。
+       分割线不再单列一条：点它由 handlePointerDown 交给「光标落到线下方」，
+       而模式里点它会被下面那条 blockAtPoint 拦住（继续算选那一块）。 */
     document.addEventListener('pointerdown', (e) => {
       if (!this.blockSel) return;
       /* 右键不清块选中：这一下就是为了对选中的那几块开菜单，
          清掉等于菜单没有目标（右下的 contextmenu 紧随其后） */
       if (e.button !== 0) return;
       const t = e.target;
-      if (t && t.closest && t.closest('.w-block[data-type="hr"]')) return;
       if (t && t.closest && (t.closest('.w-handle') || t.closest('.w-bmenu'))) return;
       /* 块选择模式里点正文 = 换个块选中（由 handlePointerDown 接管）。
          这一条必须放在取消之前 —— 点上去就退出的话，模式根本立不住。
@@ -4215,6 +4215,32 @@ export class WysiwygEditor {
   }
 
   /**
+   * 点击分割线时把光标交给紧邻的正文。
+   *
+   * 分割线自己没有光标位，1.2–2.0 的做法是「点一下就整块选中」，靠选中态
+   * 承载 Delete。但那圈浅橙底会被读成「这根线被选中了」，而用户只是想在
+   * 线的附近接着写 —— 选择模式是另一套（Ctrl / Shift + 点抓手进去），
+   * 点一下线不该把人拖进那个模式。
+   *
+   * 落点顺序：线下面有块 → 落到它开头（点完往下写，最像用户的本意）；
+   * 线在文末 → 退回上一块末尾。⛔ 不为这一下凭空补空行：点一下不该改文档
+   * （要开新行有 Enter / Ctrl+Enter，以及「块后待插入」那条提示）。
+   * 返回 false 表示上下都没有可站人的块（整篇只有一根线的极端情形），
+   * 调用方自己保焦点就行。
+   */
+  caretAcrossHr(block) {
+    if (!block || !this.root.contains(block)) return false;
+    const next = this.siblingVisible(block, 1);
+    const prev = next ? null : this.siblingVisible(block, -1);
+    if (!next && !prev) return false;
+    /* 先聚焦再摆光标：WebView2 里焦点还在别处时 focus() 会把 Range 冲掉 */
+    this.root.focus({ preventScroll: true });
+    if (next) this.placeCaretStart(next);
+    else this.placeCaretEnd(prev);
+    return true;
+  }
+
+  /**
    * 兑现「块后待插入」：插一个真段落、把光标放进去、flush 对齐
    * records / 序列化 / 撤销 / 脏标记。只在用户真的要写入时调用。
    * 返回 null 表示状态已失效（块被重铺掉了），调用方按常规处理这次按键。
@@ -5732,11 +5758,16 @@ export class WysiwygEditor {
     /* 复制按钮按下的那一下别把编辑区的光标/选区抢走 */
     if (e.target && e.target.closest && e.target.closest('.cc-copy')) { e.preventDefault(); return; }
     /* 分割线 contentEditable=false：浏览器在按下这一刻的默认动作会把焦点甩到
-       body，随后所有 keydown 都到不了编辑区 —— 实测「点中线再按 Delete」毫无反应。
-       必须在 pointerdown 就 preventDefault 保住焦点，并当场选中这一块；
-       若浏览器仍派发 click，handleClick 里那一支是幂等的。 */
+       body，随后所有 keydown 都到不了编辑区 —— 必须在 pointerdown 就
+       preventDefault 保住焦点。但**不许顺手选中它**：整块浅橙底看着就是
+       「这根线被选中了」，而用户只是点了一下它（选择模式有自己明说的入口）。
+       光标交给紧邻的正文，点完接着写。若浏览器仍派发 click，那一支是幂等的。 */
     const hr = e.target && e.target.closest && e.target.closest('.w-block[data-type="hr"]');
-    if (hr) { e.preventDefault(); this.selectBlock(hr); return; }
+    if (hr) {
+      e.preventDefault();
+      if (!this.caretAcrossHr(hr)) this.root.focus({ preventScroll: true });
+      return;
+    }
     const img = e.target;
     if (!img || img.tagName !== 'IMG' || !img.classList.contains('w-img')) return;
     const r = img.getBoundingClientRect();
@@ -5884,10 +5915,16 @@ export class WysiwygEditor {
       this.root.focus({ preventScroll: true });
       return;
     }
-    /* 分割线没有光标位，浏览器给不了选区：点中它 = 选中这一块。
-       和代码块复制按钮一样放在「有选区就返回」之前，免得被拖选判断吞掉。 */
+    /* 分割线没有光标位，浏览器给不了选区：点中它就把光标交给紧邻的正文，
+       **不进块选中态**（那一圈浅橙底会被读成「它被选中了」，可用户只是
+       点了一下）。和代码块复制按钮一样放在「有选区就返回」之前，
+       免得被拖选判断吞掉。 */
     const hrHit = e.target && e.target.closest && e.target.closest('.w-block[data-type="hr"]');
-    if (hrHit) { e.preventDefault(); this.selectBlock(hrHit); return; }
+    if (hrHit) {
+      e.preventDefault();
+      if (!this.caretAcrossHr(hrHit)) this.root.focus({ preventScroll: true });
+      return;
+    }
     /* 刚用鼠标拖选完，别再当成「点了一下」处理。
        跨块拖选之后 `click` 的 target 是**按下点与松开点的最近公共祖先** ——
        选到两行以上时它就是 root 本身，和「点了正文空白」长得一模一样。

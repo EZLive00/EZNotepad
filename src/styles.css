@@ -462,10 +462,12 @@ body.win-blur .brand-mark { filter: saturate(.55) brightness(.96); }
    它属于「窗口那一层」，和标题栏一样不铺底色 —— 标签自己是浮在这层上的卡片，
    底色交给 body 的缝色，才有「块」的边界。
    ⛔ 别给它铺 --bg-side：灰面与纸面只差 3 阶，卡片会糊在行里（1.5.7 之前的毛病）
-   ⛔ 也别给栏加纵向 padding：留白由「卡片比行矮 8px、居中」来给（见 .tab 的 height），
-      栏自己留 padding 反而会把卡片顶到一侧，上下就变成 4+0 而不是 4+4 */
+   ⛔ 也别给栏加纵向 padding：留白由「卡片比行矮 4px、居中」来给（见 .tab 的 height），
+      栏自己留 padding 反而会把卡片顶到一侧，上下就变成 2+0 而不是 2+2 */
 .tabbar {
-  height: 34px;
+  /* 30 = 26 的卡片 + 上下各 2。卡片比行矮 4 就够：描边只有 1px，
+     留 2px 的缝色就足以让它四面都画得出来。再高就是白占正文的高度。 */
+  height: 30px;
   display: flex; align-items: center; gap: 2px;
   padding: 0 6px;
   background: transparent;
@@ -473,7 +475,7 @@ body.win-blur .brand-mark { filter: saturate(.55) brightness(.96); }
 .tabs {
   display: flex; gap: 0; overflow-x: auto; overflow-y: hidden;
   scrollbar-width: none; min-width: 0; flex: 0 1 auto;
-  /* 撑满标签行（34），卡片在里面纵向居中 —— 卡片 26 + 上下各 4 的缝 */
+  /* 撑满标签行（30），卡片在里面纵向居中 —— 卡片 26 + 上下各 2 的缝 */
   align-self: stretch;
   align-items: center;
 }
@@ -489,7 +491,7 @@ body.win-blur .brand-mark { filter: saturate(.55) brightness(.96); }
       「一眼看见」的状态。 */
 .tab {
   display: flex; align-items: center; gap: 5px;
-  /* 26 = 34(行高) − 上下各 4 的缝。卡片比行矮是必须的：
+  /* 26 = 30(行高) − 上下各 2 的缝。卡片比行矮是必须的：
      .tabs 为了横向滚动带 overflow-y: hidden，卡片一旦撑满整行，
      画在卡片外面的那圈描边就会被上下裁掉，只剩左右两条竖线（看着像半截边框） */
   height: 26px;
@@ -520,7 +522,7 @@ body.win-blur .brand-mark { filter: saturate(.55) brightness(.96); }
 body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
 .tab.drop-before::before,
 .tab.drop-after::before {
-  content: ""; position: absolute; top: 4px; bottom: 4px; width: 2px;
+  content: ""; position: absolute; top: 3px; bottom: 3px; width: 2px;
   background: var(--accent-solid); border-radius: 1px;
 }
 .tab.drop-before::before { left: -3px; }
@@ -723,9 +725,11 @@ body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
 .menu-note { margin: 4px 6px 2px; padding-top: 6px; border-top: var(--bw) solid var(--line); font-size: var(--fs-1); color: var(--fg-faint); }
 
 /* ================= 工作区 ================= */
-/* 主区域：侧栏 / 缝 / 编辑区在一条 row 上。上下左右各留 4px，让岛浮起来；
-   底边不再留 —— 终端面板自己带 4px 上边距，没开终端时编辑区直接落到状态栏 */
-.workspace { flex: 1; display: flex; min-height: 0; overflow: hidden; padding: 4px 4px 0; }
+/* 主区域：侧栏 / 缝 / 编辑区在一条 row 上。左右各留 4px，让岛浮起来；
+   顶部只留 2px —— 标签行自己还有 2px 内边距，两级加起来正好等于左右那道缝，
+   再多就是把两行之间的空白堆成一条灰带（用户要的是「最大化利用空间」）。
+   底边不留 —— 终端面板自己带 4px 上边距，没开终端时编辑区直接落到状态栏 */
+.workspace { flex: 1; display: flex; min-height: 0; overflow: hidden; padding: 2px 4px 0; }
 
 .outline {
   width: 220px; min-width: 140px; max-width: 420px; flex: none;
@@ -1510,6 +1514,9 @@ body[data-zen="1"] .win-title { color: var(--fg-faint); }
   overflow: hidden;
   box-shadow: var(--island-ring);
   position: relative;
+  /* 头部不铺满到边：左右下各留 4px，让下面的终端自己变成一块凹嵌的块，
+     两块之间靠这 4px 缝色分开 —— 和外面岛与岛的做法是同一套 */
+  padding: 0 4px 4px;
 }
 .term-panel.hidden { display: none; }
 
@@ -1526,9 +1533,10 @@ body[data-zen="1"] .win-title { color: var(--fg-faint); }
 
 .term-head {
   flex: none; height: 30px; display: flex; align-items: center;
-  gap: 4px; padding: 0 6px 0 8px;
-  background: var(--bg-side);
-  border-bottom: var(--bw) solid var(--line);
+  gap: 4px; padding: 0 4px 0 4px;
+  background: transparent;
+  /* ⛔ 不画 border-bottom：这块是岛内的一条工具行，和终端之间靠 4px 缝分开。
+     以前那条线是「行式界面」的习惯，换成块之后它就成了多出来的一道边 */
 }
 .term-tabs { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; }
 .term-tabs::-webkit-scrollbar { height: 0; }
@@ -1565,9 +1573,30 @@ body[data-zen="1"] .win-title { color: var(--fg-faint); }
 .term-btn:hover { background: var(--bg-hover); color: var(--fg); }
 .term-btn .ico { width: 13px; height: 13px; }
 
-.term-body { flex: 1; min-height: 0; position: relative; }
+.term-body {
+  flex: 1; min-height: 0; position: relative;
+  /* 终端自己是一块：凹下去一档（--bg-well，也是 xterm 的 theme.background），
+     圆角 + 一圈 0.5px 描边勾住 —— 和头部那条工具行靠 4px 缝分开，不画线 */
+  background: var(--bg-well);
+  border-radius: var(--r-2);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 var(--bw) var(--line);
+}
 .term-host { position: absolute; inset: 0; display: none; padding: 4px 6px; }
 .term-host.on { display: block; }
+
+/* 终端起不来时不能留一块空白：把原因写在面板里（term.js 里 replaceChildren 的
+   那个 .term-err），用户至少知道是路径 / 权限 / 后端的问题 */
+.term-err {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  justify-content: center; gap: 6px; padding: 0 18px;
+  font-size: var(--fs-2); color: var(--fg-soft); line-height: 1.7;
+}
+.term-err b { color: var(--fg); font-weight: 600; }
+.term-err code {
+  font-family: var(--font-mono); font-size: var(--fs-1);
+  color: var(--fg-faint); word-break: break-all;
+}
 
 /* xterm 自己带了一套内边距与滚动条样式，这里把它的底色与滚动条收回来：
    ⛔ 它给 .xterm-viewport 写死了 `background-color: #000` 且 `overflow-y: scroll`。
@@ -1578,18 +1607,50 @@ body[data-zen="1"] .win-title { color: var(--fg-faint); }
 .term-host .xterm .xterm-viewport {
   background-color: transparent;
   overflow-y: auto;
+  /* 和全站滚动条同一套：11px 的轨道、2.5px 透明边把滑块收到 6px 视觉宽度。
+     ⚠️ 这组是**给原生滚动条**写的兜底（以后的 xterm 若改回原生滚动才生效）；
+        当前产物走的是下面那套自绘滚动条，真正在屏幕上的是那一组 */
   scrollbar-width: thin;
-  scrollbar-color: var(--bg-active) transparent;
+  scrollbar-color: var(--scroll) transparent;
 }
-.term-host .xterm .xterm-viewport::-webkit-scrollbar { width: 8px; }
+.term-host .xterm .xterm-viewport::-webkit-scrollbar { width: 11px; height: 11px; }
 .term-host .xterm .xterm-viewport::-webkit-scrollbar-track { background: transparent; }
 .term-host .xterm .xterm-viewport::-webkit-scrollbar-thumb {
-  background: var(--bg-active); border-radius: 4px;
+  background: var(--scroll);
+  border: 2.5px solid transparent;
+  border-radius: var(--r-1);
+  background-clip: padding-box;
+}
+.term-host .xterm .xterm-viewport::-webkit-scrollbar-thumb:hover {
+  background: var(--fg-faint);
+  border: 2.5px solid transparent;
+  background-clip: padding-box;
 }
 /* 画布只画到「行数 × 行高」，多出来的余量由外层兜着 —— 否则那一条是 xterm
    的默认底色，换主题也不跟着走 */
 .term-host .xterm .xterm-screen,
 .term-host .xterm .xterm-screen canvas { background-color: transparent; }
+
+/* ⚠️ 这个版本的 xterm 用的是 VS Code 那套**自绘**滚动条
+   （`.xterm-scrollable-element > .scrollbar > .slider`），不是原生滚动条 ——
+   上面那组 ::-webkit-scrollbar 对它完全无效，滑块是 14px 的方角实心块、
+   颜色（rgba(0,0,0,.2)）由 JS 写在行内样式里。用户说的「滚动条和别处不一样」
+   就是它。这里按全站口径重做：6px 视觉宽、圆角、--scroll。
+   ⛔ 宽度 / 位移都在行内样式里，不加 !important 盖不住。 */
+.term-host .xterm .xterm-scrollable-element > .scrollbar.vertical {
+  width: 11px !important;
+  right: 1px;
+}
+.term-host .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
+  width: 6px !important;
+  left: 5px !important;
+  border-radius: 3px;
+  background: var(--scroll) !important;
+}
+.term-host .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:hover,
+.term-host .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider.active {
+  background: var(--fg-faint) !important;
+}
 
 /* 拖动分隔线时全局禁用选择，否则会一路选到正文里去 */
 body.resizing-v { cursor: row-resize; user-select: none; }
@@ -2300,11 +2361,13 @@ body.resizing-v { cursor: row-resize; user-select: none; }
   stroke-linecap: round; stroke-linejoin: round;
 }
 /* 分割线是独立块：margin 区域不属于元素盒、点不到，所以用 padding 撑出
-   一条真正可点的高度（总间距仍与原来的 2.1em 相当）。选中态用状态色，
+   一条真正可点的高度（总间距仍与原来的 2.1em 相当）。点击 = 把光标交给线
+   下方的正文，所以光标是 text 而不是 pointer —— pointer 会暗示「点一下能
+   选中它」，那正是 2.0.1 去掉的行为。选中态（Ctrl/Shift+抓手）用状态色，
    不和「鼠标悬浮」的灰底混。 */
-.wysiwyg .w-hr { margin: 1.2em 0; padding: .9em 0; cursor: pointer; user-select: none; }
+.wysiwyg .w-hr { margin: 1.2em 0; padding: .9em 0; cursor: text; user-select: none; }
 .wysiwyg .w-hr hr { border: none; border-top: var(--bw) solid var(--line-strong); }
-/* 块选中（Shift+点手柄 / 点分割线）：整块淡底，和文字选区互斥。
+/* 块选中（Shift+点手柄 / 模式里点分割线）：整块淡底，和文字选区互斥。
    box-shadow 往四周多铺 3px，让「这一块被选中」看起来是一整行而不是紧贴文字的色块；
    它不占布局，所以选中/取消都不会让正文抖一下。 */
 .wysiwyg .w-block.w-sel { background: var(--accent-soft); border-radius: 4px; box-shadow: 0 0 0 3px var(--accent-soft); }

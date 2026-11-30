@@ -1198,6 +1198,8 @@ let outlineScrollBound = false;
    把整张表都铺出来，铺出来又把盒子撑高，自我锁定成非窗口态。 */
 let outlineViewH = 0;
 let outlineFitTries = 0;
+/* 侧栏盒子的观察者：高度一变就作废上面的缓存（见 updateOutline 里的说明） */
+let outlineRO = null;
 
 /** 大纲为空时说明「为什么没有」：光说「没有可提取的结构」，用户会以为是 bug。
     每种格式能生成大纲的依据不一样，各说各的。
@@ -1260,11 +1262,32 @@ function updateOutline() {
         renderOutlineWindow(false);
       });
     }, { passive: true });
-    window.addEventListener('resize', () => {
-      outlineViewH = 0;
-      outlineFitTries = 0;
-      renderOutlineWindow(true);
-    });
+    /* 侧栏的高度不只随窗口变：开 / 关终端、拖终端上边缘、折叠侧栏，都会改它，
+       而 window.resize 一次都不发。缓存着旧的 outlineViewH 继续算窗口，铺出来的
+       那一段就会短于真实视口 —— 底部一片空白，而且往下滚也补不上（每次滚动仍
+       按旧高度重算）。用户报的「终端打开后大纲底部空白 / 滚不到底」就是它。
+       观察列表自己的盒子：高度真的变了才作废缓存并重铺。
+       ⛔ 别用 contentRect：那份不含 padding，和 clientHeight 差 16px，
+          一路差下去底部的 pad 总会多铺或少铺一行。 */
+    if (typeof ResizeObserver === 'function') {
+      outlineRO = new ResizeObserver(() => {
+        const h = el.outlineList.clientHeight;
+        /* 40 ~ 4000 与第一次测量的口径一致：隐藏 / 还没布局时是 0，
+           不能拿它当视口，否则窗口一缩小就把缓存改成 0、再也没人重算 */
+        if (h < 40 || h > 4000) return;
+        if (Math.abs(h - outlineViewH) < 2) return;
+        outlineViewH = h;
+        outlineFitTries = 0;
+        renderOutlineWindow(true);
+      });
+      outlineRO.observe(el.outlineList);
+    } else {
+      window.addEventListener('resize', () => {
+        outlineViewH = 0;
+        outlineFitTries = 0;
+        renderOutlineWindow(true);
+      });
+    }
   }
   renderOutlineWindow(true);
   scheduleOutlineSync();     // 重建后立刻把「当前章节」点亮，不要等下一次滚动
@@ -4825,7 +4848,7 @@ function kindOfBlock(b) {
 function placeHandle(block) {
   if (!block || !block.isConnected || !block.classList.contains('w-block')) return hideHandle();
   /* 分割线也是独立块：从前这里直接藏掉手柄，它才「不算一个块」。
-     现在由块选中态驱动，手柄给出「删除这一块」的入口。 */
+     现在手柄是它唯一的操作入口 —— 「＋」在线下面插东西，「⋮⋮」给出删除。 */
   /* 引用整组是一个逻辑块，只该有一个 ⋮⋮，钉在组首。续行上若再冒一个手柄，
      第二行看着就是可独立修改的块 —— 转换 / 删除会只作用在半截引用上。
      锚点一并归一，菜单与键盘操作就都落在同一个块上。 */
@@ -4968,9 +4991,11 @@ function openBlockMenu(mode, fromSlash = false) {
   };
 
   const cur = mode === 'convert' ? kindOfBlock(handleBlock) : '';
-  if (handleBlock.dataset.type === 'hr') {
+  if (handleBlock.dataset.type === 'hr' && mode !== 'insert') {
     /* 分割线没有可搬的文本，转换面板那一整排块类型对它全是死路
-       （convertBlock 会直接 return）。只摆一条能兑现的块操作。 */
+       （convertBlock 会直接 return）。只摆一条能兑现的块操作。
+       ⛔ 别把插入面板也划进这一支：「＋」的意思是「在线下面加东西」，
+       一个只有「删除这一块」的菜单等于把这个入口做废了。 */
     head(tt('分割线'));
     item({ id: 'deleteBlock', label: tt('删除这一块'), icon: 'trash-2', danger: true }, false, false);
   } else {
@@ -5163,7 +5188,10 @@ function bmRun(id) {
       wys.focusBlock(nb);
       wys.flush();
     } else if (SELF_INSERTING.has(id)) {
-      wys.focusBlock(block, true);
+      /* 分割线没有光标位：除了「再插一条线」（它就插在线后面），其余
+         自动插入都要一段正文落脚 —— 先在线下方开一行，命令再落进去。 */
+      const at = block.dataset.type === 'hr' && id !== 'hr' ? wys.insertEmptyAfter(block) : block;
+      wys.focusBlock(at, true);
       commands[id]?.();
     } else {
       /* 从 "/" 进面板、而这一块本来就是空的：直接把这块改掉。

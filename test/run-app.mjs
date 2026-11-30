@@ -1346,9 +1346,10 @@ try {
       g.every(x => parseFloat(x.radius) >= 4), JSON.stringify(g.map((x) => x.radius)));
     /* 卡片必须比行矮，且**上下都**留缝：只留上面那 4px 就是 bug ——
        `.tabs` 带 overflow-y: hidden，卡片撑到行底时一圈描边的下半边会被裁掉，
-       看起来只有左右两条竖线（用户报的「像半截边框」） */
-    ok('标签不撑满整行：上下都留 ≥3px（半圈描边被裁就是这里失守）',
-      g.every(x => x.top >= 3 && x.bot >= 3), JSON.stringify(g.map((x) => [x.top, x.bot])));
+       看起来只有左右两条竖线（用户报的「像半截边框」）。
+       2px 是 2.0.1 起的最小值：1px 描边之外还剩 1px 缝色。 */
+    ok('标签不撑满整行：上下都留 ≥2px（半圈描边被裁就是这里失守）',
+      g.every(x => x.top >= 2 && x.bot >= 2), JSON.stringify(g.map((x) => [x.top, x.bot])));
   }
 
   // ---- 内嵌终端：只验「接线在不在」，pty 那半截真机才测得到 ----

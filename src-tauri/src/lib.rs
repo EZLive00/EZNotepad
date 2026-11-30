@@ -1056,6 +1056,23 @@ fn quick_note_path(app: tauri::AppHandle) -> Result<String, AppError> {
     Ok(base.join("quicknote.md").to_string_lossy().to_string())
 }
 
+/* ---------------- 用户主目录 ----------------
+   只给终端当起点用：没有打开文档、侧栏也没挂文件夹时，新终端该落在哪里。
+   ⛔ 这里不能省成「让子进程继承当前工作目录」：GUI 程序被安装器直接拉起时
+   CWD 是它自己的临时目录（安装完就删），被计划任务拉起时是 System32。
+   前者会让 CreateProcess 以 267 失败 —— 用户看到的是「终端一片空白」，
+   后者让人在 System32 里敲命令。所以起点必须由我们自己指定。
+   取不到就回空串，pty 那边还有一层兜底（USERPROFILE → SystemRoot）。 */
+#[tauri::command]
+fn home_dir() -> String {
+    std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+
 /* ---------------- 文件变化监听 ----------------
    设计原则是「尽量少看」：只监听已打开文档所在的**那一层目录**（非递归），
    事件到达时先拿文件名去比对，不在名单里的直接丢掉。
@@ -2054,6 +2071,7 @@ pub fn run() {
             tool_set_fullscreen,
             /* 内嵌终端：一个 pty 会话一个 id，跨窗口共享（拆窗只改订阅方） */
             pty::pty_shells,
+            home_dir,
             pty::pty_open,
             pty::pty_write,
             pty::pty_resize,

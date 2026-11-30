@@ -175,6 +175,9 @@ export const quickNotePath = () => invoke('quick_note_path');
    一个 pty 会话一个 id。数据从 `pty:data` 事件回流（base64，见 term.js），
    这里只负责开 / 写 / 改尺寸 / 关 / 换窗口。 */
 export const ptyShells = () => invoke('pty_shells');
+/** 用户主目录：终端在「没有文档、也没挂文件夹」时的起点。
+ *  ⛔ 别用进程继承来的 CWD 当兜底 —— 被安装器 / 计划任务拉起时那是个临时目录 */
+export const homeDir = () => invoke('home_dir');
 export const ptyOpen = (opts) => invoke('pty_open', { opts });
 export const ptyWrite = (id, data) => invoke('pty_write', { id, data });
 export const ptyResize = (id, cols, rows) => invoke('pty_resize', { id, cols, rows });
