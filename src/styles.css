@@ -1189,6 +1189,33 @@ body.ft-dragging .ft-root { cursor: grabbing; }
 }
 #editor.hidden { display: none; }
 
+/* Sticky Line：滚进括号内部时钉在编辑区顶部的「视觉便签」。
+   横跨行号栏与正文两栏，行号栏那半自己画真实行号 —— 只钉正文不钉行号，
+   悬浮行就没有行号，和下面的正文对不上。纸面实底，不能透明。 */
+.sn-sticky {
+  display: none;
+  position: absolute; top: 0; left: 0; right: 0; z-index: 300;
+  align-items: stretch;
+  background: var(--bg-panel);
+  border-bottom: var(--bw) solid var(--line);
+  font-family: var(--font-mono); font-size: var(--fs-editor); line-height: 1.65;
+  color: var(--fg-soft);
+  pointer-events: none;
+}
+.sn-sticky.on { display: flex; }
+.sn-sticky-nums {
+  flex: none; width: var(--sn-sticky-gutter-w, 60px);
+  color: var(--fg-faint); text-align: right;
+  overflow: hidden;
+}
+.sn-sticky-nums > div { padding-right: 8px; }
+.sn-sticky-code {
+  flex: 1; min-width: 0;
+  padding: 0 16px 0 4px;
+  overflow: hidden;
+}
+.sn-sticky-code > div { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+
 .wysiwyg {
   flex: 1; overflow-y: auto;
   /* 左右内边距 = max(最小留白, (可用宽 - 行长) / 2)：宽窗口下正文居中收窄，

@@ -119,14 +119,38 @@ export function extractOutline(kind, text) {
     return items;
   }
   if (kind === 'json') {
-    let depth = 0;
-    lines.forEach((l, i) => {
-      const m = l.match(/^\s*"([^"]+)"\s*:\s*(\{|\[)?/);
-      if (m) {
-        const d = Math.min(3, Math.max(1, Math.floor((l.match(/^\s*/)[0].length || 0) / 2) + 1));
-        items.push({ level: d, text: m[1], line: i });
+    /* 层级按**括号的真实嵌套深度**算，不再拿缩进空格数除 2：
+       2 空格 / 4 空格 / 一行写完的紧凑 JSON 都会得到同一份大纲；字符串里的
+       `{}` `[]` 不当容器，转义引号也不提前结束字符串。 */
+    const src = text.replace(/\r\n?/g, '\n');
+    let depth = 0;        // 当前所在的容器层数，根对象/数组算 1
+    let line = 0;
+    let inStr = false;
+    let esc = false;
+    let keyFrom = -1;
+    let keyLine = 0;
+    for (let i = 0; i < src.length; i++) {
+      const ch = src[i];
+      if (ch === '\n') { line++; continue; }
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') {
+          inStr = false;
+          const raw = src.slice(keyFrom + 1, i);
+          /* 字符串后面跳过空白才是冒号 —— 才是键，否则是值 */
+          let j = i + 1;
+          while (j < src.length && (src[j] === ' ' || src[j] === '\t' || src[j] === '\n')) j++;
+          if (src[j] === ':') {
+            items.push({ level: Math.max(1, depth), text: raw || tt('(空标题)'), line: keyLine });
+          }
+        }
+        continue;
       }
-    });
+      if (ch === '"') { inStr = true; keyFrom = i; keyLine = line; continue; }
+      if (ch === '{' || ch === '[') depth++;
+      else if (ch === '}' || ch === ']') depth = Math.max(0, depth - 1);
+    }
     return items;
   }
   if (kind === 'code') {

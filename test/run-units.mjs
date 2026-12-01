@@ -136,6 +136,23 @@ eq('把 txt 当 Markdown 写也认', ol('txt', '# 一\n## 一点一'), ['1:一',
 eq('csv 不提取大纲', ol('data', 'name,age\nTom,3'), []);
 eq('跨级编号压平到不跳级', extractOutline('txt', '1.1.1 深').map((x) => x.level), [1]);
 
+/* ---------- JSON 大纲：按括号真实嵌套层级，不按缩进空格 ----------
+   旧实现按「前导空格 / 2 + 1」估层级，还截到 3 层：4 空格缩进全是第 2 层，
+   再深一层也照样第 2/3 层，深层 key 在侧栏里全挤在一起。 */
+const jo = (json) => extractOutline('json', json).map((x) => `${x.level}:${x.text}`);
+eq('JSON 大纲按真实嵌套层级',
+  jo('{\n  "a": 1,\n  "b": {\n    "c": 2,\n    "d": {\n      "e": 3\n    }\n  }\n}'),
+  ['1:a', '1:b', '2:c', '2:d', '3:e']);
+eq('JSON 缩进风格不影响层级', jo('{"a":{"b":{"c":1}}}'), ['1:a', '2:b', '3:c']);
+eq('JSON 数组里的对象也占一层', jo('{\n "list": [\n  {"name": "x"}\n ]\n}'), ['1:list', '3:name']);
+eq('字符串里的括号不算容器',
+  jo('{\n  "a": "{ not a container",\n  "b": {\n    "c": "[ neither"\n  }\n}'),
+  ['1:a', '1:b', '2:c']);
+eq('超过三层的 key 继续展开', jo('{"a":{"b":{"c":{"d":{"e":1}}}}}'),
+  ['1:a', '2:b', '3:c', '4:d', '5:e']);
+eq('键与冒号跨行时记键所在行',
+  extractOutline('json', '{\n  "a"\n  : 1\n}').map((x) => [x.level, x.text, x.line]), [[1, 'a', 1]]);
+
 /* ---------- 行级差异：大文件不许退化成「假相同」 ----------
    旧实现在 n*m > 4M 时走一条「无公共行」的捷径，把不匹配的行标成 same 且 b=-1：
    两个 2000 行的文件一比较，右栏整页空白、所有新增堆到文末。下面几条盯住它。 */
@@ -369,6 +386,19 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
     selmatch.includes('lowAll.length === all.length')
       && selmatch.includes('lowKey.length === needle.length')
       && selmatch.includes('const fold =') && selmatch.includes('hay.indexOf(key, at)'));
+  ok('Sticky Line 按语法折叠区间找括号，不自己数缩进',
+    entry.includes('foldable') && plain.includes('class StickyLine')
+      && plain.includes('foldable(st, line.from, line.to)'));
+  ok('Sticky Line 悬浮条涵盖行号栏并显示真实行号',
+    css.includes('.sn-sticky-nums') && css.includes('--sn-sticky-gutter-w')
+      && plain.includes('num.textContent = String(n)')
+      && theme.includes('&.cm-hasSticky .cm-content'));
+  ok('Sticky Line 出现 / 消失时给正文让位并补偿 scrollTop',
+    plain.includes('sc.scrollTop += h - this.height')
+      && plain.includes('view.scrollDOM.scrollTop -= this.height'));
+  ok('折叠标记是自绘圆角 chevron，不再是尖角字形',
+    plain.includes('foldMarkerDOM') && plain.includes("stroke-linecap', 'round'")
+      && plain.includes("stroke-linejoin', 'round'") && !entry.includes('openText'));
 }
 
 /* ---------- 语法错误时的兜底排版：只增删空白，一个字符都不能丢 ---------- */

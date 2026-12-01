@@ -55,6 +55,7 @@ export {
   bracketMatching,
   foldGutter,
   foldKeymap,
+  foldable,
   StreamLanguage,
 } from '@codemirror/language';
 

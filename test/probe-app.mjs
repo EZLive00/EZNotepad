@@ -3245,6 +3245,34 @@ try {
         && !!b.querySelector('.tab-close') && !b.querySelector('.tab-pin');
     })()`));
   }
+
+  /* ---- Sticky Line（放在最后：新建一个 js 标签，不干扰前面的标签场景）---- */
+  {
+    const sl = ['function outer() {'];
+    for (let i = 0; i < 40; i++) sl.push(`  const v${i} = ${i};`);
+    sl.push('  return 0;', '}');
+    await ev(`window.__snp.newTab('sticky-probe.js', ${JSON.stringify(sl.join('\n'))}, null)`);
+    await sleep(500);
+    await ev(`(() => { window.__snp.plain.scrollTop = 500; return 1; })()`);
+    await sleep(500);
+    const sticky = JSON.parse(await ev(`(() => {
+      const s = document.querySelector('#editor .sn-sticky');
+      const g = document.querySelector('#editor .cm-gutters');
+      if (!s) return JSON.stringify(null);
+      return JSON.stringify({
+        on: s.classList.contains('on'),
+        nums: [...s.querySelectorAll('.sn-sticky-nums > div')].map((n) => n.textContent.trim()),
+        code: [...s.querySelectorAll('.sn-sticky-code > div')].map((n) => n.textContent.trim()),
+        numW: s.querySelector('.sn-sticky-nums').getBoundingClientRect().width,
+        gutW: g ? g.getBoundingClientRect().width : -1,
+      });
+    })()`));
+    ok('真机：滚进括号内部出现 Sticky Line，并带真实行号',
+      !!sticky && sticky.on && sticky.nums.includes('1')
+        && sticky.code.some((t) => t.includes('function outer')), JSON.stringify(sticky));
+    ok('真机：Sticky Line 左栏盖住行号栏（真行号可见）',
+      !!sticky && sticky.gutW > 0 && Math.abs(sticky.numW - sticky.gutW) < 2, JSON.stringify(sticky));
+  }
 } catch (e) {
   ok('探针执行完成', false, e.message);
 } finally {

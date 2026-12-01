@@ -101,6 +101,65 @@
         .map((e) => e.textContent.trim()).filter(Boolean);
       R.push(ok('行号 1..4 都在', ['1', '2', '3', '4'].every((n) => nums.includes(n)), nums));
 
+      /* ---- 2.5 折叠标记：自绘圆角 chevron，展开朝下，gutterElement 纵向居中 ---- */
+      plain.load('function f() {\n  return 1;\n}\n', 'js');
+      await tick();
+      const foldSlot = q('.cm-foldGutter');
+      const icons = qa('.cm-foldGutter .cm-fold-icon');
+      const openIcon = icons.find((m) => m.title === '折叠');
+      R.push(ok('折叠标记是自绘图标，没有默认尖角字形',
+        icons.length >= 1 && !!foldSlot && !/[⌄›]/.test(foldSlot.textContent),
+        foldSlot && foldSlot.textContent));
+      R.push(ok('展开态是向下 chevron',
+        !!openIcon && openIcon.querySelector('path')?.getAttribute('d') === 'M2.5 4.5L6 8L9.5 4.5',
+        openIcon && openIcon.querySelector('path')?.getAttribute('d')));
+      const foldSvg = openIcon && openIcon.querySelector('svg');
+      R.push(ok('chevron 是圆角描边，不是尖角',
+        !!foldSvg && foldSvg.getAttribute('stroke-linecap') === 'round'
+          && foldSvg.getAttribute('stroke-linejoin') === 'round',
+        foldSvg && foldSvg.outerHTML.slice(0, 120)));
+      const ge = openIcon && openIcon.closest('.cm-gutterElement');
+      const ges = ge && getComputedStyle(ge);
+      R.push(ok('折叠槽纵向居中',
+        !!ges && ges.display === 'flex' && ges.alignItems === 'center',
+        ges && [ges.display, ges.alignItems, ges.justifyContent]));
+
+      /* ---- 2.7 Sticky Line：滚进括号内部，起始行钉在顶部且带真实行号 ---- */
+      const stickyLines = ['function outer() {'];
+      for (let i = 0; i < 40; i++) stickyLines.push(`  const v${i} = ${i};`);
+      stickyLines.push('  return 0;', '}');
+      plain.load(stickyLines.join('\n'), 'js');
+      await tick();
+      plain.scrollTop = 500;
+      await tick();
+      await tick();
+      const sticky = q('.sn-sticky');
+      R.push(ok('滚进函数内部出现 Sticky Line', !!sticky && sticky.classList.contains('on')));
+      const stickyNums = qa('.sn-sticky-nums > div').map((e) => e.textContent.trim());
+      const stickyCode = qa('.sn-sticky-code > div').map((e) => e.textContent.trim());
+      R.push(ok('Sticky Line 显示真实行号', stickyNums.includes('1'), stickyNums));
+      R.push(ok('Sticky Line 显示起始括号行',
+        stickyCode.some((t) => t.includes('function outer')), stickyCode));
+      const stickyNumW = q('.sn-sticky-nums')?.getBoundingClientRect().width || 0;
+      const realGutterW = q('.cm-gutters')?.getBoundingClientRect().width || 0;
+      R.push(ok('Sticky Line 左栏盖住行号栏（两栏等宽）',
+        Math.abs(stickyNumW - realGutterW) < 2, { stickyNumW, realGutterW }));
+      const stickyBg = sticky ? getComputedStyle(sticky).backgroundColor : '';
+      R.push(eq('Sticky Line 是不透明纸面底', stickyBg, panelBg));
+      const stickyH = sticky ? sticky.getBoundingClientRect().height : 0;
+      const contentPt = parseFloat(getComputedStyle(q('.cm-content')).paddingTop);
+      R.push(ok('Sticky Line 的高度已让位给正文，不盖字',
+        contentPt >= 14 + stickyH - 1, { contentPt, stickyH }));
+      plain.scrollTop = 0;
+      await tick();
+      await tick();
+      R.push(ok('滚回起始行后 Sticky Line 消失',
+        !sticky || !sticky.classList.contains('on')));
+
+      /* 后面的用例都按 src 的偏移写死，测完折叠标记要把文档放回去 */
+      plain.load(src, 'js');
+      await tick();
+
       /* ---- 3. 语法着色 ---- */
       const colors = colorsOf();
       R.push(ok('着色生效（≥3 种颜色）', colors.size >= 3, [...colors]));

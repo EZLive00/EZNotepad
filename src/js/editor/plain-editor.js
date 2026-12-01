@@ -24,7 +24,7 @@ import {
   history, defaultKeymap, historyKeymap, indentWithTab,
   indentMore, indentLess, undo as cmUndo, redo as cmRedo, selectAll as cmSelectAll,
   undoDepth, redoDepth,
-  syntaxHighlighting, indentOnInput, indentUnit, bracketMatching, foldGutter, foldKeymap,
+  syntaxHighlighting, indentOnInput, indentUnit, bracketMatching, foldGutter, foldKeymap, foldable,
   closeBrackets, closeBracketsKeymap, highlightSelectionMatches, StreamLanguage,
   javascript, python, rust, go, json, css, html, sql, yaml, markdown, java, cpp,
   less, sass, vue, php,
@@ -35,6 +35,149 @@ import {
 } from '../../vendor/cm6.js';
 import { cmTheme, cmHighlight } from './theme.js';
 import { LANGS, normalizeLang } from '../langs.js';
+
+/* CM6 默认折叠标记是字形 "⌄" / "›"：尖，而且跟着文字基线走，行高一大就偏上。
+   换成自绘圆角 chevron，描边走 currentColor（theme.js 里挂 --fg-faint），
+   展开朝下、折叠朝右。markerDOM 只收到 open 布尔值，拿不到 view，
+   所以 title 用固定中文，不做 i18n。 */
+const FOLD_SVG_NS = 'http://www.w3.org/2000/svg';
+function foldMarkerDOM(open) {
+  const wrap = document.createElement('span');
+  wrap.className = 'cm-fold-icon';
+  wrap.title = open ? '折叠' : '展开';
+  const svg = document.createElementNS(FOLD_SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 12 12');
+  svg.setAttribute('width', '12');
+  svg.setAttribute('height', '12');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.6');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  const path = document.createElementNS(FOLD_SVG_NS, 'path');
+  path.setAttribute('d', open ? 'M2.5 4.5L6 8L9.5 4.5' : 'M4.5 2.5L8 6L4.5 9.5');
+  svg.appendChild(path);
+  wrap.appendChild(svg);
+  return wrap;
+}
+
+/* ---------------- Sticky Line：滚动时钉住当前括号的起始行 ----------------
+   IDEA 那种效果：视口滚进一对括号内部后，起始行作为「视觉便签」钉在顶部。
+   两个关键判据：
+     · 用 CM6 的 foldable() 找语法折叠区间，而不是自己数括号 —— 它认识字符串、
+       注释里的假括号；没有折叠信息的纯文本本来就不该有 Sticky Line。
+     · 悬浮条横跨行号栏与正文：左边自己画真实行号，右边画起始行（最多两行），
+       背景用纸面实底。出现时同步加 .cm-content 上内边距并补 scrollTop，
+       正文的视觉位置不动，悬浮条也不会盖住正在读的那行。 */
+const STICKY_MAX_BACK = 400;
+const STICKY_MAX_ROWS = 2;
+const STICKY_MAX_CHARS = 160;
+
+class StickyLine {
+  constructor(view) {
+    this.view = view;
+    this.height = 0;
+    this.raf = 0;
+
+    this.el = document.createElement('div');
+    this.el.className = 'sn-sticky';
+    this.el.setAttribute('aria-hidden', 'true');
+    this.numCol = document.createElement('div');
+    this.numCol.className = 'sn-sticky-nums';
+    this.codeCol = document.createElement('div');
+    this.codeCol.className = 'sn-sticky-code';
+    this.el.append(this.numCol, this.codeCol);
+    view.dom.appendChild(this.el);
+
+    this.onScroll = () => this.schedule();
+    view.scrollDOM.addEventListener('scroll', this.onScroll, { passive: true });
+  }
+
+  schedule() {
+    if (this.raf) return;
+    this.raf = requestAnimationFrame(() => { this.raf = 0; this.refresh(); });
+  }
+
+  refresh() {
+    const view = this.view;
+    const st = view.state;
+    const sc = view.scrollDOM;
+    /* 可见的第一行是悬浮条底下那行；documentTop 指向第一行文字的顶，不含 padding */
+    const docY = Math.max(0, this.height + 1 - view.documentTop);
+    const top = view.lineBlockAtHeight(docY).from;
+
+    /* 从当前行往上找最近的折叠起始行。倒序第一个命中的就是最内层括号 */
+    let range = null;
+    let line = view.lineBlockAt(top);
+    for (let i = 0; i < STICKY_MAX_BACK; i++) {
+      const r = foldable(st, line.from, line.to);
+      if (r && r.from < top && r.to > top) { range = r; break; }
+      /* ⚠️ 循环条件别写成 line.from > 0 —— 那样第一行永远不会被检查，
+         从第 1 行开始的整个函数就永远不出 Sticky Line。 */
+      if (line.from === 0) break;
+      line = view.lineBlockAt(line.from - 1);
+    }
+    if (!range) { this.hide(); return; }
+
+    const start = st.doc.lineAt(range.from);
+    const endNo = st.doc.lineAt(range.to).number;
+    /* 一行写完的块不值得钉；没有括号字符的折叠（例如 Markdown 标题）也不钉 */
+    if (endNo - start.number < 2 || !/[([{]/.test(start.text)) { this.hide(); return; }
+
+    const nums = [];
+    const codes = [];
+    for (let n = start.number; n <= Math.min(endNo, start.number + STICKY_MAX_ROWS - 1); n++) {
+      /* 只去尾部空白：保留缩进，悬浮行才和下面的正文对齐 */
+      const text = st.doc.line(n).text.replace(/\s+$/, '');
+      if (!text) continue;
+      const num = document.createElement('div');
+      num.textContent = String(n);
+      nums.push(num);
+      const code = document.createElement('div');
+      code.textContent = text.slice(0, STICKY_MAX_CHARS);
+      codes.push(code);
+    }
+    if (!nums.length) { this.hide(); return; }
+    this.numCol.replaceChildren(...nums);
+    this.codeCol.replaceChildren(...codes);
+
+    const gut = view.dom.querySelector('.cm-gutters');
+    if (gut) {
+      this.el.style.setProperty('--sn-sticky-gutter-w', `${gut.getBoundingClientRect().width}px`);
+    }
+    this.el.classList.add('on');
+    const h = this.el.offsetHeight;
+    if (h !== this.height) {
+      view.dom.style.setProperty('--sn-sticky-h', `${h}px`);
+      view.dom.classList.add('cm-hasSticky');
+      /* 内边距涨了 (h - 旧高度)，scrollTop 跟着涨同样多，正文才不会跳 */
+      sc.scrollTop += h - this.height;
+      this.height = h;
+      view.requestMeasure();
+    } else {
+      view.dom.classList.add('cm-hasSticky');
+    }
+  }
+
+  hide() {
+    if (!this.height && !this.el.classList.contains('on')) return;
+    const view = this.view;
+    this.el.classList.remove('on');
+    view.dom.classList.remove('cm-hasSticky');
+    view.dom.style.removeProperty('--sn-sticky-h');
+    if (this.height) {
+      view.scrollDOM.scrollTop -= this.height;
+      this.height = 0;
+      view.requestMeasure();
+    }
+  }
+
+  destroy() {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.view.scrollDOM.removeEventListener('scroll', this.onScroll);
+    this.el.remove();
+  }
+}
 
 /**
  * 语言工厂表：key 是 langs.js 里的 `cm` 字段，不是扩展名。
@@ -224,13 +367,14 @@ export class PlainEditor {
     this.view = new EditorView({ state, parent: host });
     /* 滚动回调：大纲要跟着滚（谁滚谁负责通知，外部不必知道滚动容器是谁） */
     this.view.scrollDOM.addEventListener('scroll', () => this.opts.onScroll?.(), { passive: true });
+    this.sticky = new StickyLine(this.view);
   }
 
   /* ---------------- 内部 ---------------- */
 
   _exts() {
     return [
-      foldGutter(),                     // 折叠箭头在最左，然后是行号，和 VS Code 同序
+      foldGutter({ markerDOM: foldMarkerDOM }), // 折叠箭头在最左，然后是行号，和 VS Code 同序
       lineNumbers(),
       highlightActiveLineGutter(),
       highlightActiveLine(),
@@ -284,6 +428,8 @@ export class PlainEditor {
       EditorView.updateListener.of((u) => {
         if (u.docChanged && !this.silent) this.opts.onChange?.();
         if (u.selectionSet || u.docChanged) this.opts.onCursor?.();
+        /* 文档内容变了，折叠区间也变了；下一帧重算悬浮条 */
+        if (u.docChanged || u.viewportChanged) this.sticky?.schedule();
       }),
     ];
   }
@@ -331,6 +477,7 @@ export class PlainEditor {
     try {
       this.view.setState(EditorState.create({ doc: text || '', extensions: this._exts() }));
       this.view.scrollDOM.scrollTop = prevScroll;
+      this.sticky.schedule();
     } finally {
       this.silent = false;
     }
@@ -543,6 +690,7 @@ export class PlainEditor {
   }
 
   destroy() {
+    this.sticky.destroy();
     this.view.destroy();
     this.host.innerHTML = '';
   }

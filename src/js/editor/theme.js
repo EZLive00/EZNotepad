@@ -16,6 +16,7 @@ export const cmTheme = EditorView.theme({
     height: '100%',
     color: 'var(--fg)',
     backgroundColor: 'transparent',
+    position: 'relative',       // Sticky Line 的绝对定位基准
   },
   '&.cm-focused': { outline: 'none' },
 
@@ -28,6 +29,12 @@ export const cmTheme = EditorView.theme({
   '.cm-content': {
     padding: '14px 0 40vh 0',   // 底部留白：最后一行也能滚到视野中间
     caretColor: 'var(--accent)',
+  },
+  /* Sticky Line 出现时把它的高度加到上内边距里：正文往下让位，悬浮条不盖字。
+     JS 同步给 scrollTop 补同样的差值，这几天视觉位置不变。
+     ⚠️ 必须写在 .cm-content 之后，同权重下后写的才赢。 */
+  '&.cm-hasSticky .cm-content': {
+    paddingTop: 'calc(14px + var(--sn-sticky-h, 0px))',
   },
   '.cm-line': { padding: '0 16px 0 4px' },
 
@@ -55,7 +62,21 @@ export const cmTheme = EditorView.theme({
   '.cm-activeLine': {
     backgroundColor: 'var(--active-line-bg)',
   },
-  '.cm-foldGutter .cm-gutterElement': { color: 'var(--fg-faint)', padding: '0 2px' },
+  /* 折叠槽：图标自己会居中，gutterElement 也要跟着居中，别靠文字基线碰运气。
+     描边圆角在 plain-editor.js 的 foldMarkerDOM 里写死，颜色走 currentColor。 */
+  '.cm-foldGutter .cm-gutterElement': {
+    color: 'var(--fg-faint)',
+    padding: '0 2px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  '.cm-foldGutter .cm-gutterElement:hover': { color: 'var(--fg-soft)' },
+  '.cm-foldGutter .cm-fold-icon': {
+    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+    width: '14px', height: '14px', padding: '0',
+  },
+  '.cm-fold-icon svg': { display: 'block' },
 
   /* 选区与光标。
      ⛔ 选区底色必须对齐 CM6 默认主题的**完整选择器**：默认是
