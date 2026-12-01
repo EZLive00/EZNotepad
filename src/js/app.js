@@ -117,11 +117,17 @@ const modeMeta = () => ({
 let currentLang = '';
 
 /* ---------------- 主题 ---------------- */
-function applyTheme() {
+/* 四个 data-theme 值由「配色风格 × 明暗偏好」合成。集中一处算，
+   设置面板 / 菜单 / 对比窗 / PDF 导出都走这里，别各自拼字符串。 */
+function themeKey() {
   const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   const dark = settings.theme === 'dark' || (settings.theme === 'auto' && sysDark);
+  const mode = dark ? 'dark' : 'light';
+  return settings.themeFamily === 'classic' ? mode : `vscode-${mode}`;
+}
+function applyTheme() {
   const before = document.body.dataset.theme;
-  document.body.dataset.theme = dark ? 'dark' : 'light';
+  document.body.dataset.theme = themeKey();
   /* 图里的颜色是 mermaid 渲染时写死在 SVG 上的，主题一换就得重画：
      缓存按主题分开存，这里把旧主题的那份丢掉 */
   if (before !== document.body.dataset.theme) {
@@ -1882,6 +1888,11 @@ function showSettings() {
     <div class="set-body">
       <section class="set-page" data-page="look">
         <div class="set-group">
+          <div class="set-label" data-i18n="配色风格">配色风格</div>
+          ${seg('themeFamily', [['vscode', 'VSCode 风格'], ['classic', '经典']], settings.themeFamily || 'vscode')}
+        </div>
+
+        <div class="set-group">
           <div class="set-label" data-i18n="主题">主题</div>
           ${seg('theme', [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']], settings.theme)}
         </div>
@@ -1992,7 +2003,9 @@ function showSettings() {
 
   box.querySelectorAll('.set-seg button').forEach((b) => {
     b.onclick = () => {
-      settings.theme = b.dataset.v;
+      const name = b.parentElement.dataset.name;
+      if (name === 'themeFamily') settings.themeFamily = b.dataset.v;
+      else settings.theme = b.dataset.v;
       saveSettings();
       applyTheme();
       b.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
@@ -4312,6 +4325,12 @@ function setTheme(mode) {
   applyTheme();
 }
 
+function setThemeFamily(family) {
+  settings.themeFamily = family;
+  saveSettings();
+  applyTheme();
+}
+
 /* ---------------- 命令表 ---------------- */
 /** 当前标签在磁盘上的位置；还没保存过的文档、或者没开标签时为 '' */
 function activePath() {
@@ -4431,6 +4450,8 @@ const commands = {
   themeAuto: () => setTheme('auto'),
   themeLight: () => setTheme('light'),
   themeDark: () => setTheme('dark'),
+  themeFamilyVscode: () => setThemeFamily('vscode'),
+  themeFamilyClassic: () => setThemeFamily('classic'),
   toggleLayout: () => setLayout(settings.layout === 'split' ? 'single' : 'split'),
   layoutSingle: () => setLayout('single'),
   layoutSplit: () => setLayout('split'),
@@ -4681,6 +4702,9 @@ const menuTree = () => [
       { id: 'themeAuto', label: tt('主题：跟随系统'), checked: () => settings.theme === 'auto' },
       { id: 'themeLight', label: tt('主题：浅色'), checked: () => settings.theme === 'light' },
       { id: 'themeDark', label: tt('主题：深色'), checked: () => settings.theme === 'dark' },
+      { sep: true },
+      { id: 'themeFamilyVscode', label: tt('配色：VSCode'), checked: () => (settings.themeFamily || 'vscode') === 'vscode' },
+      { id: 'themeFamilyClassic', label: tt('配色：经典'), checked: () => settings.themeFamily === 'classic' },
       { sep: true },
       { id: 'toggleZen', label: tt('专注模式'), kbd: 'F9', checked: () => settings.zen },
       { id: 'fullscreen', label: tt('全屏'), kbd: 'F11' },

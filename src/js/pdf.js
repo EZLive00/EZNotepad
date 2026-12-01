@@ -95,7 +95,7 @@ export async function exportPdfTo(path, tab = activeTab()) {
   /* 主题：切到浅色再排。保留原来的值，收尾一定还原 */
   const themeBefore = document.body.dataset.theme;
   const done = busyOverlay(tt('正在生成 PDF…'));
-  document.body.dataset.theme = 'light';
+  document.body.dataset.theme = (themeBefore || '').startsWith('vscode-') ? 'vscode-light' : 'light';
   try {
     root.innerHTML = await buildPrintBody(kind, text, docDir);
     await settle();

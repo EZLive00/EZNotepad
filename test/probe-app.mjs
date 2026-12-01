@@ -397,6 +397,10 @@ try {
     if (!n.length) return 1;
     return s.startsWith('color(') ? Math.max(...n) : Math.max(...n) / 255;
   };
+  /* 默认主题已是 VSCode 风格；经典主题那几条断言要显式切回经典再量。 */
+  const themeAtStart = await ev(`document.body.dataset.theme`);
+  await ev(`document.body.dataset.theme = 'light'`);
+  await sleep(150);
   const lightColors = JSON.parse(await ev(selColors));
   ok('浅色选区就是大纲选中项那层浅橙',
     lightColors.sel === lightColors.soft && /254, 235, 231/.test(lightColors.sel), JSON.stringify(lightColors));
@@ -426,7 +430,24 @@ try {
      谁再往 #wysiwyg / #preview 前面加限定，就等于把别处漏回系统高亮色。 */
   ok('全局只有一条裸 ::selection，三个窗口共用',
     selRules.bare === 1 && selRules.scoped === 0 && selRules.rule, JSON.stringify(selRules));
-  await ev(`document.body.dataset.theme = 'light'`);
+
+  /* VSCode 主题族：选区走冷蓝灰，查找高亮不跟 VSCode 的暗底浅字（那套已实测看不清）。 */
+  await ev(`document.body.dataset.theme = 'vscode-light'`);
+  await sleep(150);
+  const vsColors = JSON.parse(await ev(selColors));
+  ok('VSCode 浅色选区是冷蓝灰，不再跟大纲选中项同色',
+    /229, 235, 241/.test(vsColors.sel) && vsColors.sel !== vsColors.soft, JSON.stringify(vsColors));
+  const vsFind = JSON.parse(await ev(`(() => {
+    const p = document.createElement('div');
+    document.body.appendChild(p);
+    const g = (v) => { p.style.backgroundColor = 'var(' + v + ')'; return getComputedStyle(p).backgroundColor; };
+    const r = { bg: g('--find-bg'), cur: g('--find-cur-bg') };
+    p.remove(); return JSON.stringify(r);
+  })()`));
+  ok('VSCode 主题查找高亮仍是亮底（不照搬 VSCode 暗底）',
+    /255, 224, 102/.test(vsFind.bg) && /255, 178, 36/.test(vsFind.cur), JSON.stringify(vsFind));
+
+  await ev(`document.body.dataset.theme = ${JSON.stringify(themeAtStart)}`);
   await sleep(150);
 
   /* 拖入文件。窗口开着 dragDropEnabled，正常路径是 Tauri 的 onDragDropEvent，

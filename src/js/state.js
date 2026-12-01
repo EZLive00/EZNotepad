@@ -14,7 +14,11 @@ export const LS = {
 };
 
 export const DEFAULTS = {
-  theme: 'auto',        // auto | light | dark
+  theme: 'auto',        // auto | light | dark（明暗偏好，与配色风格正交）
+  /* 配色风格：vscode（默认）对齐 VSCode Light/Dark Modern；classic 保留 2.0.x
+     那套暖橙 + 岛式深浅方向。两者和 theme 组合出 data-theme 的四个值：
+     vscode-light / vscode-dark / light / dark。 */
+  themeFamily: 'vscode', // vscode | classic
   lang: 'auto',         // auto = 跟随系统；其余为 zh-CN / zh-TW / en / ja / ko / fr / de / es / pt
   fontSize: 13.5,
   readWidth: 800,       // 正文栏宽（px）：宽窗口下正文居中的最大宽度，见 applyReadWidth()

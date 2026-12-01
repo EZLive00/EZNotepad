@@ -40,7 +40,7 @@ function applyTheme() {
   if (t === 'auto') {
     t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
-  document.body.dataset.theme = t;
+  document.body.dataset.theme = (settings.themeFamily === 'classic' ? '' : 'vscode-') + t;
 }
 
 /* ---------------- 小工具 ---------------- */

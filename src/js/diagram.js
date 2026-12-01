@@ -21,7 +21,7 @@ let libPromise = null;
 let initedTheme = '';
 let seq = 0;
 
-const themeName = () => (document.body.dataset.theme === 'dark' ? 'dark' : 'default');
+const themeName = () => (/dark$/.test(document.body.dataset.theme || '') ? 'dark' : 'default');
 
 function lib() {
   if (!libPromise) {

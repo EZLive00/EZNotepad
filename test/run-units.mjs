@@ -326,8 +326,8 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
   ok('浅色选区直接用 --accent-soft（和大纲选中项同色）',
     /--sel-bg:\s*var\(--accent-soft\)/.test(lightCss)
       && /\.outline-item\.active\s*\{[^}]*--accent-soft/.test(css));
-  ok('两套主题的相同文本高亮都不再拿 --fg 刷半透明白',
-    (css.match(/--sel-match-bg:/g) || []).length === 2
+  ok('四套主题的相同文本高亮都不再拿 --fg 刷半透明白',
+    (css.match(/--sel-match-bg:/g) || []).length === 4
       && !/--sel-match-bg:\s*color-mix\(in srgb, var\(--fg\)/.test(css));
   /* 全局 ::selection：三个窗口都载入 styles.css，一条裸规则全覆盖
      （用户 2026-11-13 要求所有选区统一，含对比窗口与输入框，不再有系统高亮色）。 */
@@ -349,9 +349,9 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
     app.includes('new ResizeObserver')
       && app.includes('outlineRO.observe(el.outlineList)')
       && app.includes('Math.abs(h - outlineViewH) < 2'));
-  ok('明暗两套主题都定义了当前行底与匹配底',
-    (css.match(/--active-line-bg:/g) || []).length === 2
-      && (css.match(/--sel-match-bg:/g) || []).length === 2);
+  ok('四套主题都定义了当前行底与匹配底',
+    (css.match(/--active-line-bg:/g) || []).length === 4
+      && (css.match(/--sel-match-bg:/g) || []).length === 4);
   ok('编辑模式接了选区匹配扩展，但不引查找面板快捷键',
     entry.includes('highlightSelectionMatches') && !entry.includes('searchKeymap')
       && plain.includes('minSelectionLength: 1') && plain.includes('maxMatches: 300'));
@@ -1192,8 +1192,9 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
       && /color:\s*var\(--find-cur-fg\)/.test(strip(cur))
       && !/--gray-12/.test(strip(cur)));
   ok('深浅各一套：浅色明黄底、深色金黄亮底（都不用暗底）',
-    (css.match(/--find-bg:\s*#ffe066/g) || []).length === 1
-      && (css.match(/--find-bg:\s*#c99a1f/g) || []).length === 1
+    /* 四个主题块：经典浅/深 + VSCode 浅/深，每档各两份 */
+    (css.match(/--find-bg:\s*#ffe066/g) || []).length === 2
+      && (css.match(/--find-bg:\s*#c99a1f/g) || []).length === 2
       /* ⛔ 深色下别再用「暗琥珀实底 + 浅字」：#6b5210 在 #18191b 上几乎看不出边界 */
       /* ⛔ 深色下别再用「暗琥珀实底 + 浅字」：#6b5210 在 #18191b 上几乎看不出边界。
          注释里留着这个值当反面例子，所以只查令牌定义本身 */
@@ -1203,6 +1204,30 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
   ok('查找命中不复用 --mark-bg 令牌',
     !/--find-bg:\s*var\(--mark-bg\)/.test(css)
       && !/--find-bg:\s*var\(--amber-4\)/.test(css));
+
+  /* 主题族：vscode 是新默认，classic 保留 2.0.x 那套。四个块必须各自完整，
+     CSS 变量拼错不会报错，只会静默回退到未定义值。 */
+  {
+    const appSrc = fs.readFileSync('src/js/app.js', 'utf8');
+    const stateSrc = fs.readFileSync('src/js/state.js', 'utf8');
+    const keys = ['light', 'dark', 'vscode-light', 'vscode-dark'];
+    const block = (k) => (new RegExp('body\\[data-theme="' + k + '"\\]\\s*\\{([\\s\\S]*?)\\n\\}').exec(css) || [])[1] || '';
+    const names = (s) => new Set([...s.matchAll(/--[a-z0-9-]+\s*:/g)].map((x) => x[0].replace(/\s*:/, '')));
+    const base = names(block('light'));
+    ok('四个主题块齐全且令牌集合一致', keys.every((k) => {
+      const b = block(k), n = names(b);
+      return b.length > 2000 && n.size === base.size && [...base].every((x) => n.has(x));
+    }));
+    ok('默认配色风格是 VSCode', /themeFamily:\s*'vscode'/.test(stateSrc));
+    ok('主题键由配色风格与明暗合成',
+      /themeFamily === 'classic'/.test(appSrc) && /vscode-\$\{mode\}/.test(appSrc));
+    ok('VSCode 主题也保留亮底深字的查找高亮', keys.filter((k) => k.startsWith('vscode')).every((k) => {
+      const b = block(k);
+      return /--find-bg:\s*#(?:ffe066|c99a1f)/.test(b) && /--find-(?:cur-)?fg:\s*#1c2024/.test(b);
+    }));
+    ok('VSCode 主题用蓝色强调而非暖橙',
+      /--tm-9:\s*#005fb8/.test(block('vscode-light')) && /--tm-9:\s*#0078d4/.test(block('vscode-dark')));
+  }
 
   /* 源码编辑模式也要标出**全部**匹配：原来只有当前一处置成选区，
      一屏十几个命中里一个带颜色，看着就像没高亮。 */
