@@ -1739,11 +1739,23 @@ window.__run = () => {
   has('预览：表格对齐', prev.includes('<th style="text-align:left">l</th>') && prev.includes('<td style="text-align:center">2</td>'));
   has('预览：任务清单', prev.includes('<ul class="task-list">') && prev.includes('checked'));
 
-  // 28. 输入 --- 变分割线（分割线是独立块：不再凭空垫一个空段落）
+  // 28. 输入 --- 变分割线：逐字敲出来的线不进块选中态，光标直接落在线下接着写
   T.reset('');
   T.type('---');
-  eq('输入 --- 变分割线', T.blocks().join(','), 'hr=');
-  eq('输入 --- 后分割线本身被选中', ed.blockSel && ed.blockSel.dataset.type, 'hr');
+  eq('输入 --- 变分割线', T.blocks().join(','), 'hr=,p=');
+  eq('输入 --- 后不进块选中态', ed.blockSel, null);
+  eq('输入 --- 后光标落到线下那一行', ed.caretState().blockIndex, 1);
+  T.type('X');
+  eq('转完接着打字写在下一行', T.blocks().join(','), 'hr=,p=X');
+  eq('接着打字时光标仍在下一行', ed.caretState().blockIndex, 1);
+
+  // 28b. 有前文时也不能落回上一行（旧实现把第 4 个字符写进 abc 那一行）
+  T.reset('abc\n\n');
+  ed.restoreCaret({ blockIndex: 1, offset: 0 });
+  T.type('---');
+  eq('空行输入 --- 原地变线', T.blocks().join(','), 'p=abc,hr=,p=');
+  T.type('X');
+  eq('有前文时接着打字不落回上一行', T.blocks().join(','), 'p=abc,hr=,p=X');
 
   // 29. 表格落在文档末尾时自动补一个空段落当落脚点
   T.reset('abc');

@@ -3019,6 +3019,36 @@ try {
       b4 === JSON.stringify(['h1:T', 'p:甲', 'p:乙'])
         && !(await ev(`window.__snp.getEditorText()`)).includes('---'), b4);
 
+    /* 逐字敲 --- 转线：不能借菜单插入的选中态（那样 Range 停在线前，接着
+       打字在文末被吞、有下文落到上面那块）。用真实 WebView2 的 insertText。 */
+    await ev(`(() => { const w = window.__snp.editor; w.clearBlockSel(); w.render(''); w.flush(); w.root.focus(); w.restoreCaret({ blockIndex: 0, offset: 0 }); })()`);
+    await sleep(200);
+    for (const ch of ['-', '-', '-']) {
+      await send('Input.insertText', { text: ch });
+      await sleep(90);
+    }
+    await sleep(260);
+    const typedHr = JSON.parse(await ev(`(() => {
+      const w = window.__snp.editor; const s = getSelection(); const n = s.anchorNode;
+      const el = n && (n.nodeType === 1 ? n : n.parentElement);
+      const b = el && el.closest ? el.closest('#wysiwyg > .w-block') : null;
+      return JSON.stringify({
+        blocks: [...document.querySelectorAll('#wysiwyg .w-block')].map(x => x.dataset.type),
+        sel: w.blockSel ? w.blockSel.dataset.type : '',
+        caretBlock: w.caretState() ? w.caretState().blockIndex : -1,
+        landed: b ? b.dataset.type : 'none',
+      });
+    })()`));
+    ok('真机：逐字敲 --- 转线后不进选中态，光标落在线下方那一行',
+      typedHr.blocks.join(',') === 'hr,p' && typedHr.sel === ''
+        && typedHr.caretBlock === 1 && typedHr.landed === 'p', JSON.stringify(typedHr));
+    await send('Input.insertText', { text: 'X' });
+    await sleep(300);
+    await ev(`window.__snp.editor.flush()`);   // 打字走 queueFlush(400ms)，别读到旧快照
+    const afterHr = await ev(`window.__snp.getEditorText()`);
+    ok('真机：转线后接着打字写在下一行，不被吞也不落回上一块',
+      afterHr.includes('---\n\nX'), JSON.stringify(afterHr));
+
     /* 合并窗口在 Rust 侧，只有真调后端才验得到。用唯一路径，免得历次探针
        留下的快照混进条数。这里存的是「即将被覆盖的旧版」，所以合并应当跳过、
        保留会话起点那一版，而不是拿新内容覆盖它。 */

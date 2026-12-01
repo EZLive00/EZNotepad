@@ -3281,9 +3281,15 @@ export class WysiwygEditor {
     if (mark === text && /^(-{3,}|\*{3,}|_{3,})$/.test(mark)) {
       const hr = mkHr();
       block.replaceWith(hr);
-      /* 不再凭空垫一个空段落：分割线自己是独立块，转完就选中它。
-         想接着写按 Enter / 直接打字 —— 那时才在它下方开一行。 */
-      this.selectBlock(hr);
+      /* 逐字敲出来的线：落脚点就在它下面那一行，转完直接能接着写。
+         ⛔ 不能借菜单插入那条 selectBlock(hr)：_afterBlockSel 把 Range 钉在
+         线的上一个子节点索引上，光标看着停在线前，接着打字在文末会被吞、
+         有下文会落进上面那块，还得再按一次键才解除选中态。
+         块选中态留给「菜单插入 / Ctrl·Shift+手柄 / 退格删线」这些场景。 */
+      const next = hr.nextElementSibling;
+      const p = next && (next.dataset.type || 'p') === 'p' && this.isEmptyBlock(next)
+        ? next : this.insertEmptyAfter(hr);
+      this.placeCaretStart(p);
       this.hCoalesce = false;
       this.flush();
       return true;

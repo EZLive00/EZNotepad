@@ -848,8 +848,11 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
     app.includes('function showHistoryForPath(path, name)')
       && app.includes('allowApply: !!cur && cur.path === path')
       && hist.includes('if (o.allowApply !== false)'));
-  ok('插入分割线的两条路径都不再垫空段落',
-    !wys.includes('hr.after(p)') && wys.includes('this.selectBlock(hr)'));
+  ok('菜单插入分割线仍选中它；逐字输入 --- 则在线下留落脚行、不进选中态',
+    wys.includes('this.selectBlock(hr)')
+      && wys.includes("(next.dataset.type || 'p') === 'p' && this.isEmptyBlock(next)")
+      && wys.includes('? next : this.insertEmptyAfter(hr);')
+      && wys.includes('this.placeCaretStart(p);'));
   ok('退格 / Delete 不再直接把分割线删掉',
     !wys.includes("prev.dataset.type === 'hr') { prev.remove()")
       && !wys.includes("next.dataset.type === 'hr') { next.remove()")
