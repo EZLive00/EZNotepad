@@ -55,11 +55,14 @@
 body[data-theme="light"] {
   color-scheme: light;
 
-  /* slate 1-12：中性灰 */
-  --gray-1: #fcfcfd;  --gray-2: #f9f9fb;  --gray-3: #f0f0f3;
-  --gray-4: #e8e8ec;  --gray-5: #e0e1e6;  --gray-6: #d9d9e0;
-  --gray-7: #cdced6;  --gray-8: #b9bbc6;  --gray-9: #8b8d98;
-  --gray-10: #80838d; --gray-11: #60646c; --gray-12: #1c2024;
+  /* slate 1-12：中性灰。2026-12-01 去掉 VSCode 风格后重调 ——
+     旧板 1-4 步都带蓝紫味（#fcfcfd / #e8e8ec），纸面不是纯白、缝隙发闷，
+     整体看着「偏灰不干净」。新版把低步拉成无色偏的中性灰，纸面给足纯白，
+     缝隙与坑底各拉开一档，高层级仍靠亮度而不是描边去撑。 */
+  --gray-1: #ffffff;  --gray-2: #f6f7f8;  --gray-3: #f0f1f3;
+  --gray-4: #e3e5e8;  --gray-5: #dadde1;  --gray-6: #d1d5da;
+  --gray-7: #c2c7cd;  --gray-8: #a6adb5;  --gray-9: #7d848d;
+  --gray-10: #737a83; --gray-11: #545a62; --gray-12: #14181c;
 
   /* tomato 1-12：强调色 */
   --tm-1: #fffcfc; --tm-2: #fff8f7; --tm-3: #feebe7; --tm-4: #ffdcd3;
@@ -127,7 +130,7 @@ body[data-theme="light"] {
 
   /* 浮层只用一层淡影：模糊半径小、向下偏 8px，说的是「它比页面高一层」，
      不是「它是个卡片」。⛔ 别再加第二层 —— 叠加投影会把扁平的界面拉回 2010 年。 */
-  --shadow-float: 0 8px 20px -8px rgba(0, 0, 0, .18);
+  --shadow-float: 0 8px 20px -8px rgba(20, 24, 28, .13);
   /* 焦点环：2px 实色环 + 2px 偏移，跟随圆角（box-shadow 会被组件自己的阴影盖掉） */
   --ring: 2px solid var(--accent-solid);
 
@@ -221,11 +224,13 @@ body[data-theme="dark"] {
   /* 让复选框、滚动条等原生控件跟随深色，否则是刺眼的白块 */
   color-scheme: dark;
 
-  /* slate 1-12 */
-  --gray-1: #111113;  --gray-2: #18191b;  --gray-3: #212225;
-  --gray-4: #272a2d;  --gray-5: #2e3135;  --gray-6: #363a3f;
-  --gray-7: #43484e;  --gray-8: #5a6169;  --gray-9: #696e77;
-  --gray-10: #777b84; --gray-11: #b0b4ba; --gray-12: #edeef0;
+  /* slate 1-12：同样去掉旧板的蓝紫灰味。深色「不干净」主要是纸面/缝/灰面
+     三层挤在一起（#111113 / #18191b / #212225，只差 7 级灰），远看像一层灰雾。
+     新版纸面压到近黑、缝隙居中、灰面提亮，三层各差 7-10 级，岛的轮廓自己就出来了。 */
+  --gray-1: #0d0e10;  --gray-2: #17191c;  --gray-3: #212428;
+  --gray-4: #292d31;  --gray-5: #31363b;  --gray-6: #3a4046;
+  --gray-7: #464d55;  --gray-8: #5d656e;  --gray-9: #6f7882;
+  --gray-10: #828b94; --gray-11: #bcc2c9; --gray-12: #f5f6f8;
 
   /* tomato 1-12 */
   --tm-1: #181111; --tm-2: #1f1513; --tm-3: #391714; --tm-4: #4e1511;
@@ -343,193 +348,6 @@ body[data-theme="dark"] {
   --tok-punc: var(--gray-11);
 
   /* 深底反过来：浅灰工字，同样不加晕。密度声明与浅色那份同理（见文件顶部） */
-  --cur-text: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA4AAAAYCAYAAADKx8xXAAAAJklEQVR42mNgGLrg0PFL/7Fh2mlEN4BsJ49qHNU47DQOXH4cfAAAtUOuSWTbew0AAAAASUVORK5CYII=") 7 12;
-  --cur-text: image-set(
-    url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA4AAAAYCAYAAADKx8xXAAAAJklEQVR42mNgGLrg0PFL/7Fh2mlEN4BsJ49qHNU47DQOXH4cfAAAtUOuSWTbew0AAAAASUVORK5CYII=") 1x,
-    url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABwAAAAwCAYAAAACYxrZAAAAQklEQVR42u3XsQ0AIAgAQfYfy8behXQEQ0PE3CfUR0FDhNS+MdfODPA98LZA+REBgUAgEAgEAoHAlqB37b//UCrvAKImuT/aYZR/AAAAAElFTkSuQmCC") 2x
-  ) 7 12;
-}
-
-/* ================= VSCode 浅色（主题族：vscode） =================
-   对齐 VSCode Light Modern：纸面 #FFFFFF、侧栏 #F8F8F8、边框 #E5E5E5，
-   强调色是蓝 #005FB8，选区走冷蓝灰而不是经典主题的暖橙。
-   ⛔ 查找高亮不跟 VSCode 的「暗底浅字 / 半透明琥珀」：本程序是所见即所得
-      Markdown，没有语法 token 要透出来，实底 + 固定深字才看得清（2.0.3/2.0.4）。 */
-body[data-theme="vscode-light"] {
-  color-scheme: light;
-
-  --gray-1: #ffffff;  --gray-2: #f8f8f8;  --gray-3: #f8f8f8;
-  --gray-4: #e5e5e5;  --gray-5: #e8e8e8;  --gray-6: #cecece;
-  --gray-7: #b4b4b4;  --gray-8: #9d9d9d;  --gray-9: #767676;
-  --gray-10: #6e7681; --gray-11: #616161; --gray-12: #3b3b3b;
-
-  --tm-1: #f0f7ff; --tm-2: #e3f0fd; --tm-3: #e8f1fb; --tm-4: #c8e1fa;
-  --tm-5: #bed6ed; --tm-6: #85b7eb; --tm-7: #5da3e8; --tm-8: #378add;
-  --tm-9: #005fb8; --tm-10: #0258a8; --tm-11: #005fb8; --tm-12: #0c447c;
-
-  --green-3: #dafbe7; --green-9: #2ea043; --green-11: #1a7f37;
-  --red-3: #ffebe9;   --red-9: #f85149;  --red-10: #da3633; --red-11: #cf222e;
-  --amber-3: #fff4ce; --amber-4: #ffe8a3; --amber-9: #bf8700; --amber-11: #9a6700;
-  --blue-3: #ddf4ff;  --blue-9: #005fb8; --blue-11: #0550ae;
-  --violet-11: #8250df; --purple-11: #a371f7;
-  --teal-11: #0f766e;   --orange-11: #bc4c00;
-
-  --find-bg: #ffe066;     --find-fg: #1c2024;
-  --find-cur-bg: #ffb224; --find-cur-fg: #1c2024;
-
-  --bg: var(--gray-1);
-  --bg-gap: var(--gray-4);
-  --bg-panel: var(--gray-1);
-  --bg-side: var(--gray-2);
-  --bg-float: var(--gray-1);
-  --bg-soft: var(--gray-2);
-  --bg-well: var(--gray-1);
-  --bg-chip: var(--gray-5);
-  --bg-hover: #f2f2f2;
-  --bg-active: var(--gray-5);
-  --bg-raised: var(--gray-1);
-
-  --line: var(--gray-4);
-  --line-strong: var(--gray-6);
-  --fg: var(--gray-12);
-  --fg-soft: var(--gray-11);
-  --fg-faint: var(--gray-10);
-  --accent: var(--tm-11);
-  --accent-solid: var(--tm-9);
-  --accent-solid-hover: var(--tm-10);
-  --accent-soft: var(--tm-3);
-  --accent-fg: #ffffff;
-
-  --add-bg: var(--green-3);  --add-fg: var(--green-11);
-  --del-bg: var(--red-3);    --del-fg: var(--red-11);
-  --chg-bg: var(--amber-3);  --chg-fg: var(--amber-11);
-  --danger-solid: var(--red-9); --danger-solid-hover: var(--red-10);
-  --danger-fg: #ffffff;
-
-  --code-bg: var(--gray-2);
-  --scroll: var(--gray-7);
-  --shadow-float: 0 8px 24px -8px rgba(31, 35, 40, .18);
-  --ring: 2px solid var(--accent-solid);
-
-  --term-black: var(--gray-12); --term-red: #a31515; --term-green: #008000;
-  --term-yellow: #795e26; --term-blue: #0000ff; --term-magenta: #af00db;
-  --term-cyan: #267f99;   --term-white: var(--gray-11);
-  --term-bright-black: #7e7e7e; --term-bright-red: #f85149;
-  --term-bright-green: #1a7f37; --term-bright-yellow: #bf8700;
-  --term-bright-blue: #005fb8; --term-bright-magenta: #a371f7;
-  --term-bright-cyan: #0f766e; --term-bright-white: #1f1f1f;
-
-  --bg-tab: var(--gray-1);
-  --island-ring: 0 0 0 .5px rgba(0, 0, 0, .055);
-
-  --sel-bg: #e5ebf1;
-  --active-line-bg: color-mix(in srgb, var(--fg) 3%, transparent);
-  --sel-match-bg: color-mix(in srgb, var(--tm-5) 62%, var(--bg-panel));
-  --mark-bg: var(--amber-4);
-  --dup-bg: color-mix(in srgb, var(--blue-9) 7%, transparent);
-
-  --co-info: var(--blue-11);   --co-info-bg: var(--blue-3);
-  --co-warn: var(--amber-11);  --co-warn-bg: var(--amber-3);
-  --co-danger: var(--red-11);  --co-danger-bg: var(--red-3);
-  --co-ok: var(--green-11);    --co-ok-bg: var(--green-3);
-
-  --tok-key: var(--violet-11); --tok-str: #a31515; --tok-num: #098658;
-  --tok-fn: #795e26;  --tok-tag: #800000; --tok-attr: #e50000;
-  --tok-type: #267f99; --tok-comment: #008000; --tok-punc: var(--gray-12);
-
-  --cur-text: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA4AAAAYCAYAAADKx8xXAAAAJklEQVR42mNgGLrA1jngPzZMO43oBpDt5FGNoxqHncaBy4+DDwAAH69eDUbf5XAAAAAASUVORK5CYII=") 7 12;
-  --cur-text: image-set(
-    url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA4AAAAYCAYAAADKx8xXAAAAJklEQVR42mNgGLrA1jngPzZMO43oBpDt5FGNoxqHncaBy4+DDwAAH69eDUbf5XAAAAAASUVORK5CYII=") 1x,
-    url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABwAAAAwCAYAAAACYxrZAAAAQklEQVR42u3XsQ0AIAgAQRazcgH3X0ZHMDREzH1CfRQ0REjtG3PtzADfA28LlB8REAgEAoFAIBAIbAl61/77D6XyDkl3eEAKjpLaAAAAAElFTkSuQmCC") 2x
-  ) 7 12;
-}
-
-/* ================= VSCode 深色（主题族：vscode） =================
-   Dark Modern 的方向：编辑区 #1F1F1F 比侧栏 #181818 亮 —— 与经典主题的
-   「编辑器最暗」相反。缝隙仍取最暗那层，浮层用 #202020 + 淡影浮在纸上。
-   ⛔ 查找高亮仍保留亮底深字，理由同上；这是本主题族唯一刻意不跟 VSCode 的地方。 */
-body[data-theme="vscode-dark"] {
-  color-scheme: dark;
-
-  --gray-1: #1f1f1f;  --gray-2: #181818;  --gray-3: #202020;
-  --gray-4: #2b2b2b;  --gray-5: #313131;  --gray-6: #3c3c3c;
-  --gray-7: #616161;  --gray-8: #6e7681;  --gray-9: #858585;
-  --gray-10: #9d9d9d; --gray-11: #b0b0b0; --gray-12: #cccccc;
-
-  --tm-1: #0c1b2a; --tm-2: #12253a; --tm-3: #132e4a; --tm-4: #173a5e;
-  --tm-5: #264f78; --tm-6: #2e5f8a; --tm-7: #378add; --tm-8: #4da3e8;
-  --tm-9: #0078d4; --tm-10: #026ec1; --tm-11: #0078d4; --tm-12: #85b7eb;
-
-  --green-3: #132d21; --green-9: #2ea043; --green-11: #3dd68c;
-  --red-3: #3b1219;   --red-9: #f85149;  --red-10: #da3633; --red-11: #ff9592;
-  --amber-3: #352a0f; --amber-4: #4a3a13; --amber-9: #d29922; --amber-11: #e3b341;
-  --blue-3: #0d2847;  --blue-9: #0078d4; --blue-11: #4da3e8;
-  --violet-11: #c586c0; --purple-11: #d19dff;
-  --teal-11: #4ec9b0;   --orange-11: #ce9178;
-
-  --find-bg: #c99a1f;     --find-fg: #1c2024;
-  --find-cur-bg: #ffd84d; --find-cur-fg: #1c2024;
-
-  --bg: var(--gray-1);
-  --bg-gap: var(--gray-2);
-  --bg-panel: var(--gray-1);
-  --bg-side: var(--gray-2);
-  --bg-float: var(--gray-3);
-  --bg-soft: var(--gray-4);
-  --bg-well: var(--gray-5);
-  --bg-chip: var(--gray-4);
-  --bg-hover: var(--gray-4);
-  --bg-active: #37373d;
-  --bg-raised: var(--gray-5);
-
-  --line: var(--gray-4);
-  --line-strong: var(--gray-6);
-  --fg: var(--gray-12);
-  --fg-soft: var(--gray-10);
-  --fg-faint: var(--gray-8);
-  --accent: var(--tm-11);
-  --accent-solid: var(--tm-9);
-  --accent-solid-hover: var(--tm-10);
-  --accent-soft: var(--tm-3);
-  --accent-fg: #ffffff;
-
-  --add-bg: var(--green-3);  --add-fg: var(--green-11);
-  --del-bg: var(--red-3);    --del-fg: var(--red-11);
-  --chg-bg: var(--amber-3);  --chg-fg: var(--amber-11);
-  --danger-solid: var(--red-9); --danger-solid-hover: var(--red-10);
-  --danger-fg: #ffffff;
-
-  --code-bg: var(--gray-4);
-  --scroll: var(--gray-7);
-  --shadow-float: 0 10px 24px -8px rgba(0, 0, 0, .62);
-  --ring: 2px solid var(--accent-solid);
-
-  --term-black: var(--gray-1); --term-red: #f85149; --term-green: #3dd68c;
-  --term-yellow: #e3b341; --term-blue: #4da3e8; --term-magenta: #d19dff;
-  --term-cyan: #4ec9b0;   --term-white: #b0b0b0;
-  --term-bright-black: var(--gray-8); --term-bright-red: #ff9592;
-  --term-bright-green: #56d364; --term-bright-yellow: #ffd87a;
-  --term-bright-blue: #85b7eb; --term-bright-magenta: #e878ff;
-  --term-bright-cyan: #66d9c2; --term-bright-white: #ededed;
-
-  --bg-tab: var(--gray-1);
-  --island-ring: 0 0 0 .5px rgba(255, 255, 255, .045);
-
-  --sel-bg: var(--tm-5);
-  --active-line-bg: color-mix(in srgb, var(--fg) 5%, transparent);
-  --sel-match-bg: color-mix(in srgb, var(--tm-3) 62%, var(--bg-panel));
-  --mark-bg: color-mix(in srgb, var(--amber-9) 26%, transparent);
-  --dup-bg: color-mix(in srgb, var(--blue-9) 10%, transparent);
-
-  --co-info: var(--blue-11);   --co-info-bg: var(--blue-3);
-  --co-warn: var(--amber-11);  --co-warn-bg: var(--amber-3);
-  --co-danger: var(--red-11);  --co-danger-bg: var(--red-3);
-  --co-ok: var(--green-11);    --co-ok-bg: var(--green-3);
-
-  --tok-key: var(--violet-11); --tok-str: #ce9178; --tok-num: #b5cea8;
-  --tok-fn: #dcdcaa;  --tok-tag: #569cd6; --tok-attr: #9cdcfe;
-  --tok-type: #4ec9b0; --tok-comment: #6a9955; --tok-punc: var(--gray-12);
-
   --cur-text: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA4AAAAYCAYAAADKx8xXAAAAJklEQVR42mNgGLrg0PFL/7Fh2mlEN4BsJ49qHNU47DQOXH4cfAAAtUOuSWTbew0AAAAASUVORK5CYII=") 7 12;
   --cur-text: image-set(
     url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA4AAAAYCAYAAADKx8xXAAAAJklEQVR42mNgGLrg0PFL/7Fh2mlEN4BsJ49qHNU47DQOXH4cfAAAtUOuSWTbew0AAAAASUVORK5CYII=") 1x,
@@ -764,13 +582,13 @@ body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
 /* 钉住的标签：关闭键让位给一枚钉子。宽度和关闭键一样是 18px，钉与不钉之间
    标签不会跳；钉子常驻显示，因为它是「为什么中键 / Ctrl+W 关不掉」的唯一解释，
    只在悬停时才出现等于没有。它是状态不是按钮，用最弱的灰，不做悬停反馈。 */
-/* 关闭键的两种替代：钉子（钉住）与文档图标（内置手册）。
-   两者都占 18px，与 .tab-close 同宽 —— 有与没有之间标签不跳。 */
-.tab-pin, .tab-builtin {
+/* 钉住的标签把关闭键换成钉子：占 18px，与 .tab-close 同宽 —— 钉与不钉之间标签不跳。
+   内置手册现在也画正常关闭键（可关闭），不再有文档图标那种替代物。 */
+.tab-pin {
   width: 18px; height: 18px; display: grid; place-items: center; flex: none;
   color: var(--fg-faint);
 }
-.tab-pin .ico, .tab-builtin .ico { width: 12px; height: 12px; stroke-width: 2.2; }
+.tab-pin .ico { width: 12px; height: 12px; stroke-width: 2.2; }
 .tab-add {
   width: 26px; height: 26px; border-radius: var(--r-1); border: none; background: transparent;
   color: var(--fg-soft); display: inline-flex; align-items: center; justify-content: center; padding: 0;

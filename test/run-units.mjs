@@ -326,8 +326,8 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
   ok('浅色选区直接用 --accent-soft（和大纲选中项同色）',
     /--sel-bg:\s*var\(--accent-soft\)/.test(lightCss)
       && /\.outline-item\.active\s*\{[^}]*--accent-soft/.test(css));
-  ok('四套主题的相同文本高亮都不再拿 --fg 刷半透明白',
-    (css.match(/--sel-match-bg:/g) || []).length === 4
+  ok('两套主题的相同文本高亮都不再拿 --fg 刷半透明白',
+    (css.match(/--sel-match-bg:/g) || []).length === 2
       && !/--sel-match-bg:\s*color-mix\(in srgb, var\(--fg\)/.test(css));
   /* 全局 ::selection：三个窗口都载入 styles.css，一条裸规则全覆盖
      （用户 2026-11-13 要求所有选区统一，含对比窗口与输入框，不再有系统高亮色）。 */
@@ -349,9 +349,9 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
     app.includes('new ResizeObserver')
       && app.includes('outlineRO.observe(el.outlineList)')
       && app.includes('Math.abs(h - outlineViewH) < 2'));
-  ok('四套主题都定义了当前行底与匹配底',
-    (css.match(/--active-line-bg:/g) || []).length === 4
-      && (css.match(/--sel-match-bg:/g) || []).length === 4);
+  ok('明暗两套主题都定义了当前行底与匹配底',
+    (css.match(/--active-line-bg:/g) || []).length === 2
+      && (css.match(/--sel-match-bg:/g) || []).length === 2);
   ok('编辑模式接了选区匹配扩展，但不引查找面板快捷键',
     entry.includes('highlightSelectionMatches') && !entry.includes('searchKeymap')
       && plain.includes('minSelectionLength: 1') && plain.includes('maxMatches: 300'));
@@ -517,7 +517,7 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
 
   ok('标签右键四个关闭方向齐全，没有目标的项置灰',
     ["tt('关闭')", "tt('关闭其他')", "tt('关闭左侧')", "tt('关闭右侧')"].every((s) => app.includes(s))
-      && app.includes('disabled: t.ding || isBuiltin(t)')
+      && app.includes('disabled: t.ding')
       && app.includes('disabled: !tabs.some((x) => x.id !== t.id && closableByBatch(x))')
       && app.includes('disabled: !tabs.slice(0, idx).some(closableByBatch)')
       && app.includes('disabled: !tabs.slice(idx + 1).some(closableByBatch)'));
@@ -1192,9 +1192,8 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
       && /color:\s*var\(--find-cur-fg\)/.test(strip(cur))
       && !/--gray-12/.test(strip(cur)));
   ok('深浅各一套：浅色明黄底、深色金黄亮底（都不用暗底）',
-    /* 四个主题块：经典浅/深 + VSCode 浅/深，每档各两份 */
-    (css.match(/--find-bg:\s*#ffe066/g) || []).length === 2
-      && (css.match(/--find-bg:\s*#c99a1f/g) || []).length === 2
+    (css.match(/--find-bg:\s*#ffe066/g) || []).length === 1
+      && (css.match(/--find-bg:\s*#c99a1f/g) || []).length === 1
       /* ⛔ 深色下别再用「暗琥珀实底 + 浅字」：#6b5210 在 #18191b 上几乎看不出边界 */
       /* ⛔ 深色下别再用「暗琥珀实底 + 浅字」：#6b5210 在 #18191b 上几乎看不出边界。
          注释里留着这个值当反面例子，所以只查令牌定义本身 */
@@ -1204,30 +1203,6 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
   ok('查找命中不复用 --mark-bg 令牌',
     !/--find-bg:\s*var\(--mark-bg\)/.test(css)
       && !/--find-bg:\s*var\(--amber-4\)/.test(css));
-
-  /* 主题族：vscode 是新默认，classic 保留 2.0.x 那套。四个块必须各自完整，
-     CSS 变量拼错不会报错，只会静默回退到未定义值。 */
-  {
-    const appSrc = fs.readFileSync('src/js/app.js', 'utf8');
-    const stateSrc = fs.readFileSync('src/js/state.js', 'utf8');
-    const keys = ['light', 'dark', 'vscode-light', 'vscode-dark'];
-    const block = (k) => (new RegExp('body\\[data-theme="' + k + '"\\]\\s*\\{([\\s\\S]*?)\\n\\}').exec(css) || [])[1] || '';
-    const names = (s) => new Set([...s.matchAll(/--[a-z0-9-]+\s*:/g)].map((x) => x[0].replace(/\s*:/, '')));
-    const base = names(block('light'));
-    ok('四个主题块齐全且令牌集合一致', keys.every((k) => {
-      const b = block(k), n = names(b);
-      return b.length > 2000 && n.size === base.size && [...base].every((x) => n.has(x));
-    }));
-    ok('默认配色风格是 VSCode', /themeFamily:\s*'vscode'/.test(stateSrc));
-    ok('主题键由配色风格与明暗合成',
-      /themeFamily === 'classic'/.test(appSrc) && /vscode-\$\{mode\}/.test(appSrc));
-    ok('VSCode 主题也保留亮底深字的查找高亮', keys.filter((k) => k.startsWith('vscode')).every((k) => {
-      const b = block(k);
-      return /--find-bg:\s*#(?:ffe066|c99a1f)/.test(b) && /--find-(?:cur-)?fg:\s*#1c2024/.test(b);
-    }));
-    ok('VSCode 主题用蓝色强调而非暖橙',
-      /--tm-9:\s*#005fb8/.test(block('vscode-light')) && /--tm-9:\s*#0078d4/.test(block('vscode-dark')));
-  }
 
   /* 源码编辑模式也要标出**全部**匹配：原来只有当前一处置成选区，
      一屏十几个命中里一个带颜色，看着就像没高亮。 */
@@ -1384,15 +1359,15 @@ eq('没有标签给 null', tabSeed(null, false), null);
     /if \(t\.ding\) \{\n\s*const pin[\s\S]{0,180}iconHTML\('pin'\)[\s\S]{0,620}\} else \{/.test(app));
   ok('closeTab 自己就挡住钉住的（中键 / Ctrl+W / 菜单「关闭」都走它）',
     /async function closeTab\(id\) \{[\s\S]{0,400}if \(t\.ding\) \{\n\s*toast\(tt\('「\{name\}」已钉住/.test(app));
-  ok('批量关闭在入口处滤掉钉住的与内置文档，三个方向不必各自记得',
-    /const set = new Set\(ids\.filter[\s\S]{0,220}return t && !t\.ding && !isBuiltin\(t\);/.test(app));
+  ok('批量关闭在入口处滤掉钉住的，内置手册照常可关',
+    /const set = new Set\(ids\.filter[\s\S]{0,220}return t && !t\.ding;/.test(app));
   /* 滤了不照着用等于没滤：第一版就是这么过掉的（钉住了，点「关闭左侧」照样没） */
   ok('批量关闭遍历的是滤过的名单，不是原始 ids',
     app.includes('for (const id of set) removeTab(id)')
       && !app.includes('for (const id of ids) removeTab(id)'));
   ok('右键菜单的禁用态与 closeMany 同一口径（按 close-able 算，不按标签个数）',
-    app.includes('const closableByBatch = (t) => !t.ding && !isBuiltin(t);')
-      && app.includes('disabled: t.ding || isBuiltin(t)')
+    app.includes('const closableByBatch = (t) => !t.ding;')
+      && app.includes('disabled: t.ding')
       && app.includes('disabled: !tabs.some((x) => x.id !== t.id && closableByBatch(x))')
       && app.includes('disabled: !tabs.slice(0, idx).some(closableByBatch)')
       && app.includes('disabled: !tabs.slice(idx + 1).some(closableByBatch)'));
@@ -1402,7 +1377,7 @@ eq('没有标签给 null', tabSeed(null, false), null);
   ok('钉住进会话，重启后还在',
     app.includes('ding: !!t.ding,') && app.includes('t.ding = !!s.ding;'));
   ok('钉子与关闭键同宽，钉与不钉之间标签不跳',
-    /\.tab-pin, \.tab-builtin \{[^}]*width: 18px; height: 18px/.test(css)
+    /\.tab-pin \{[^}]*width: 18px; height: 18px/.test(css)
       && /\.tab-close\s*\{[^}]*width:\s*18px;\s*height:\s*18px/.test(css));
   ok('钉子常驻显示（它要解释「为什么关不掉」，不能在悬停时才出现）',
     !/\.tab-pin[^,{]*\{[^}]*opacity: 0/.test(css) && css.includes('.tab-pin .ico'));
@@ -1416,12 +1391,13 @@ eq('没有标签给 null', tabSeed(null, false), null);
 
 /* ---------- 内置使用手册 ----------
    一份随程序走的手册：没有磁盘路径，所以既不能「保存」，也不该进会话；
-   它关不掉（关了就只剩「帮助」一条路），只能在预览模式下读。 */
+   只能在预览模式下读，但可以关闭，关掉后从「帮助」再开。 */
 {
   const app = fs.readFileSync('src/js/app.js', 'utf8');
   const state = fs.readFileSync('src/js/state.js', 'utf8');
   const manual = fs.readFileSync('src/js/manual.js', 'utf8');
   const dictSrc = fs.readFileSync('src/js/i18n-dict-src.js', 'utf8');
+  const css = fs.readFileSync('src/styles.css', 'utf8');
 
   ok('标签模型有 builtin 字段，默认不是内置文档',
     /quickNote: false,[\s\S]{0,420}builtin: null,/.test(state));
@@ -1442,10 +1418,12 @@ eq('没有标签给 null', tabSeed(null, false), null);
       && app.includes("b.classList.toggle('disabled', ro ? m !== 'preview' : !allowed.includes(m));")
       && app.includes("if (ro && m !== 'preview') b.dataset.ro = '1';")
       && app.includes("if (b.dataset.ro) { toast(tt('内置手册是只读的')); return; }"));
-  ok('关不掉：closeTab 自己拦，批量关闭在入口滤',
-    app.includes('if (isBuiltin(t)) {')
-      && app.includes("toast(tt('内置手册不能关闭'))")
-      && app.includes('return t && !t.ding && !isBuiltin(t);'));
+  ok('可关闭：标签画正常 ×，closeTab / 批量关闭都不再拦手册',
+    !app.includes("mark.className = 'tab-builtin'")
+      && !css.includes('.tab-builtin')
+      && !app.includes("toast(tt('内置手册不能关闭'))")
+      && app.includes('return t && !t.ding;')
+      && app.includes('const closableByBatch = (t) => !t.ding;'));
   ok('不进会话（没有路径，恢复时也认不出来）',
     app.includes('tabs.filter((t) => !t.quickNote && !isBuiltin(t))'));
   ok('首次开机自动开一次，之后只能从帮助菜单进',
@@ -1458,9 +1436,10 @@ eq('没有标签给 null', tabSeed(null, false), null);
       .every((l) => new RegExp('^  \'?' + l + '\'?: `', 'm').test(manual)));
   ok('旧的欢迎文档已并入手册，不再有两份「首次启动」文案',
     !app.includes('welcomeDoc') && !fs.existsSync('src/js/welcome.js'));
-  ok('手册的四条词条进了源字典',
-    ["'使用手册'", "'使用手册.md'", "'内置手册不能关闭'", "'内置手册是只读的'"]
-      .every((k) => dictSrc.includes(k)));
+  ok('手册的三条词条进了源字典（「不能关闭」已随可关闭一起删掉）',
+    ["'使用手册'", "'使用手册.md'", "'内置手册是只读的'"]
+      .every((k) => dictSrc.includes(k))
+      && !dictSrc.includes("'内置手册不能关闭'"));
 }
 
 /* ---------- 文件查看器：纯逻辑 ---------- */

@@ -84,6 +84,10 @@ try {
     ok('使用手册能打开，且以只读预览出现、不脏',
       !!manTab && manTab.builtin === 'manual' && manTab.mode === 'preview' && manTab.dirty === false,
       JSON.stringify(manTab));
+    ok('使用手册标签有正常关闭键（可关闭）', await ev(`(() => {
+      const b = [...document.querySelectorAll('.tab[data-id]')].find(x => x.querySelector('.tab-name')?.textContent === '使用手册.md');
+      return !!b && !!b.querySelector('.tab-close') && !b.querySelector('.tab-builtin');
+    })()`));
 
     /* 下面的查找 / 替换要一份可编辑的正文，自己造一份：以前这里蹭的是
        boot 自动打开的「欢迎.md」，现在那份变成了只读手册，蹭不上。 */
@@ -1233,9 +1237,6 @@ try {
     ok('别的标签不受影响（还是各有关闭键）',
       state.filter((x) => x.name !== 'M.md' && x.name !== '使用手册.md').every((x) => !x.ding && x.close),
       JSON.stringify(state));
-    ok('内置手册也没有关闭键（它关不掉，摆一个 × 是骗人）',
-      (() => { const man = state.find((x) => x.name === '使用手册.md');
-        return !!man && !man.close && !man.pin; })(), JSON.stringify(state));
     ok('钉住写进会话，重启后还在',
       await ev(`(localStorage.getItem('snp.session') || '').includes('"ding":true')`));
 
@@ -1281,7 +1282,8 @@ try {
     ok('点「关闭其他」（钉住场景）', await clickItem('关闭其他'));
     await ev('new Promise(r => setTimeout(r, 300))');
     n2 = await names();
-    /* 内置手册关不掉，必然还在；这条只比较「能关的那些」 */
+    /* 内置手册现在可关，「关闭其他」也会把它收掉（只读且不脏，不会弹保存） */
+    ok('关闭其他把内置手册也关掉了', !n2.includes('使用手册.md'), JSON.stringify(n2));
     const n2closable = n2.filter((n) => n !== '使用手册.md');
     ok('关闭其他只留下钉住的那颗', n2closable.length === 1 && n2closable[0] === 'M.md', JSON.stringify(n2));
 

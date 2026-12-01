@@ -117,17 +117,11 @@ const modeMeta = () => ({
 let currentLang = '';
 
 /* ---------------- 主题 ---------------- */
-/* 四个 data-theme 值由「配色风格 × 明暗偏好」合成。集中一处算，
-   设置面板 / 菜单 / 对比窗 / PDF 导出都走这里，别各自拼字符串。 */
-function themeKey() {
+function applyTheme() {
   const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   const dark = settings.theme === 'dark' || (settings.theme === 'auto' && sysDark);
-  const mode = dark ? 'dark' : 'light';
-  return settings.themeFamily === 'classic' ? mode : `vscode-${mode}`;
-}
-function applyTheme() {
   const before = document.body.dataset.theme;
-  document.body.dataset.theme = themeKey();
+  document.body.dataset.theme = dark ? 'dark' : 'light';
   /* 图里的颜色是 mermaid 渲染时写死在 SVG 上的，主题一换就得重画：
      缓存按主题分开存，这里把旧主题的那份丢掉 */
   if (before !== document.body.dataset.theme) {
@@ -312,14 +306,6 @@ function renderTabs() {
       pin.innerHTML = iconHTML('pin');
       pin.title = tt('已钉住，右键可取消');
       b.appendChild(pin);
-    } else if (isBuiltin(t)) {
-      /* 内置手册摆一个按了只会弹提示的 × 是骗人：它本来就关不掉。
-         换成文档图标 + 一句说明，宽度与关闭键一致，标签不跳。 */
-      const mark = document.createElement('span');
-      mark.className = 'tab-builtin';
-      mark.innerHTML = iconHTML('file-text');
-      mark.title = tt('内置手册不能关闭');
-      b.appendChild(mark);
     } else {
       const x = document.createElement('button');
       x.className = 'tab-close';
@@ -352,9 +338,9 @@ function renderTabs() {
       /* 钉住的标签谁都不关：自己的「关闭」变灰，三个方向只看「没钉住的那些」
          还有没有得关 —— 光看标签个数会在剩下全是钉子时给出一个点了没反应的项 */
       contextMenu(e.clientX, e.clientY, [
-        { label: t.ding ? tt('取消钉住') : tt('钉住标签'), disabled: isBuiltin(t), action: () => setDing(t.id, !t.ding) },
+        { label: t.ding ? tt('取消钉住') : tt('钉住标签'), action: () => setDing(t.id, !t.ding) },
         { sep: true },
-        { label: tt('关闭'), shortcut: 'Ctrl+W', disabled: t.ding || isBuiltin(t), action: () => closeTab(t.id) },
+        { label: tt('关闭'), shortcut: 'Ctrl+W', disabled: t.ding, action: () => closeTab(t.id) },
         { label: tt('关闭其他'), disabled: !tabs.some((x) => x.id !== t.id && closableByBatch(x)), action: () => closeOthers(t.id) },
         { label: tt('关闭左侧'), disabled: !tabs.slice(0, idx).some(closableByBatch), action: () => closeLeft(t.id) },
         { label: tt('关闭右侧'), disabled: !tabs.slice(idx + 1).some(closableByBatch), action: () => closeRight(t.id) },
@@ -739,11 +725,12 @@ function copyPath(p) {
    活动标签，拿去写别的文件就是把 A 的正文灌进 B），没有路径、存不进去的
    脏标签写进草稿，和退出时「存成草稿，下次启动还能恢复」走同一条路。 */
 async function closeMany(ids, keepId) {
-  /* 钉住的与内置文档都不参与批量关闭 —— 在入口处滤掉，三个方向（其他/左/右）
-     以及以后可能多出来的调用点都不必各自记得这件事。 */
+  /* 钉住的标签不参与批量关闭 —— 在入口处滤掉，三个方向（其他/左/右）
+     以及以后可能多出来的调用点都不必各自记得这件事。
+     内置手册现在可以关（只读且不脏，批量关闭对它不会有保存询问）。 */
   const set = new Set(ids.filter((id) => {
     const t = tabs.find((x) => x.id === id);
-    return t && !t.ding && !isBuiltin(t);
+    return t && !t.ding;
   }));
   if (!set.size) return;
   /* 速记永远算干净，但它是防抖写盘的：关之前先 flush，否则最后几个字会丢 */
@@ -785,9 +772,10 @@ async function closeMany(ids, keepId) {
   activate(keepId);
 }
 
-/* closeMany 会滤掉钉住的和内置文档，这里也不必先剔 —— 但「有没有得关」的判断
-   （右键菜单的禁用态）必须和它同一套口径，所以两处都按这条算 */
-const closableByBatch = (t) => !t.ding && !isBuiltin(t);
+/* closeMany 会滤掉钉住的标签，这里也不必先剔 —— 但「有没有得关」的判断
+   （右键菜单的禁用态）必须和它同一套口径，所以两处都按这条算。
+   内置手册现在可关，跟普通标签走同一条口径。 */
+const closableByBatch = (t) => !t.ding;
 function closeOthers(id) {
   closeMany([...tabs].filter((t) => t.id !== id).map((t) => t.id), id);
 }
@@ -1888,11 +1876,6 @@ function showSettings() {
     <div class="set-body">
       <section class="set-page" data-page="look">
         <div class="set-group">
-          <div class="set-label" data-i18n="配色风格">配色风格</div>
-          ${seg('themeFamily', [['vscode', 'VSCode 风格'], ['classic', '经典']], settings.themeFamily || 'vscode')}
-        </div>
-
-        <div class="set-group">
           <div class="set-label" data-i18n="主题">主题</div>
           ${seg('theme', [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']], settings.theme)}
         </div>
@@ -2003,9 +1986,7 @@ function showSettings() {
 
   box.querySelectorAll('.set-seg button').forEach((b) => {
     b.onclick = () => {
-      const name = b.parentElement.dataset.name;
-      if (name === 'themeFamily') settings.themeFamily = b.dataset.v;
-      else settings.theme = b.dataset.v;
+      settings.theme = b.dataset.v;
       saveSettings();
       applyTheme();
       b.parentElement.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
@@ -2723,8 +2704,8 @@ export async function openQuickNote() {
 
 /* ---------------- 内置使用手册 ----------------
    内容随程序编译进去（manual.js），不是磁盘上的文件：没有路径、不进会话、
-   关不掉、只允许预览。这样「使用手册」永远指向当前这一版的说明，不会出现
-   「用户机器上还留着一份 1.2 的旧手册」。 */
+   只允许预览。可关闭，关掉后从「帮助 → 使用手册」随时再开 —— 因为内容随程序走，
+   每次打开都是当前这一版的说明，不会出现「用户机器上还留着一份 1.2 的旧手册」。 */
 function openManual() {
   const had = tabs.find((x) => x.builtin === 'manual');
   if (had) { activate(had.id); return had; }
@@ -2735,7 +2716,7 @@ function openManual() {
   return t;
 }
 
-/** 是不是内置文档：关不掉、不进会话、只读（目前只有手册一份） */
+/** 是不是内置文档：不进会话、只读、可关闭（目前只有手册一份） */
 const isBuiltin = (t) => !!(t && t.builtin);
 
 function scheduleQuickSave(t) {
@@ -2904,12 +2885,8 @@ async function saveAllQuiet(list) {
 async function closeTab(id) {
   const t = tabs.find((x) => x.id === id);
   if (!t) return;
-  /* 内置手册不属于用户，删不掉：它的内容随程序走，关掉之后下次还想看
-     只能从「帮助」再开，没有理由让它进入「关还是不关」这个决策。 */
-  if (isBuiltin(t)) {
-    toast(tt('内置手册不能关闭'));
-    return;
-  }
+  /* 内置手册可以关：内容随程序走，关掉后从「帮助 → 使用手册」随时再开。
+     它永远是预览模式、savedContent 等于 content，所以不会弹「要保存吗」。 */
   /* 钉住的标签连自己都关不掉（右键里的「关闭」已变灰，这里兜住 × 之外的
      中键、Ctrl+W 和菜单「文件→关闭」）。要关先取消钉住，这是钉住的意思是全部。 */
   if (t.ding) {
@@ -4325,12 +4302,6 @@ function setTheme(mode) {
   applyTheme();
 }
 
-function setThemeFamily(family) {
-  settings.themeFamily = family;
-  saveSettings();
-  applyTheme();
-}
-
 /* ---------------- 命令表 ---------------- */
 /** 当前标签在磁盘上的位置；还没保存过的文档、或者没开标签时为 '' */
 function activePath() {
@@ -4450,8 +4421,6 @@ const commands = {
   themeAuto: () => setTheme('auto'),
   themeLight: () => setTheme('light'),
   themeDark: () => setTheme('dark'),
-  themeFamilyVscode: () => setThemeFamily('vscode'),
-  themeFamilyClassic: () => setThemeFamily('classic'),
   toggleLayout: () => setLayout(settings.layout === 'split' ? 'single' : 'split'),
   layoutSingle: () => setLayout('single'),
   layoutSplit: () => setLayout('split'),
@@ -4702,9 +4671,6 @@ const menuTree = () => [
       { id: 'themeAuto', label: tt('主题：跟随系统'), checked: () => settings.theme === 'auto' },
       { id: 'themeLight', label: tt('主题：浅色'), checked: () => settings.theme === 'light' },
       { id: 'themeDark', label: tt('主题：深色'), checked: () => settings.theme === 'dark' },
-      { sep: true },
-      { id: 'themeFamilyVscode', label: tt('配色：VSCode'), checked: () => (settings.themeFamily || 'vscode') === 'vscode' },
-      { id: 'themeFamilyClassic', label: tt('配色：经典'), checked: () => settings.themeFamily === 'classic' },
       { sep: true },
       { id: 'toggleZen', label: tt('专注模式'), kbd: 'F9', checked: () => settings.zen },
       { id: 'fullscreen', label: tt('全屏'), kbd: 'F11' },

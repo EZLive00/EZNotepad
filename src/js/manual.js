@@ -4,8 +4,9 @@
    为什么单独放一个文件：它是一整篇 Markdown（多行、带表格），塞进 i18n
    词条表会跟几百条短标签混在一起，改起来找不到。
 
-   这份手册是**内置文档**：没有磁盘路径、只允许预览模式、关不掉。
-   它的内容随程序走，所以每次改文案都要记得这里和「关于」对话框同步。
+   这份手册是**内置文档**：没有磁盘路径、只允许预览模式，但可以关闭，
+   关掉后从「帮助 → 使用手册」随时再开。它的内容随程序走，所以每次改文案
+   都要记得这里和「关于」对话框同步。
 
    简体是母本，繁体由 OpenCC s2twp 转出；其余 7 种语言手写。
    ============================================================ */
@@ -15,7 +16,7 @@ const DOCS = {
 
 简单、轻量、好用的文本与 Markdown 编辑器。文件只在本机读写，不联网、不上传。
 
-> 这份手册内置在程序里：磁盘上没有对应文件、只能预览、也关不掉。想留下其中内容，把文字复制到自己的文档即可。
+> 这份手册内置在程序里：磁盘上没有对应文件、只能预览，可以随时关闭；想再看从「帮助 → 使用手册」重新打开。想留下其中内容，把文字复制到自己的文档即可。
 
 ## 三种模式
 
@@ -79,7 +80,7 @@ const DOCS = {
 
 簡單、輕巧、好用的文字與 Markdown 編輯器。檔案只在本機讀寫，不連網、不上傳。
 
-> 這份手冊內建在程式裡：磁碟上沒有對應檔案、只能預覽、也關不掉。想留下其中內容，把文字複製到自己的文件即可。
+> 這份手冊內建在程式裡：磁碟上沒有對應檔案、只能預覽，可隨時關閉；想再看請從「幫助 → 使用手冊」重新開啟。想留下其中內容，把文字複製到自己的文件即可。
 
 ## 三種模式
 
@@ -143,7 +144,7 @@ const DOCS = {
 
 A simple, light and pleasant editor for Markdown and plain text. Files are read and written on this machine only — no network, no upload.
 
-> This manual is built into the program: there is no file on disk, it opens in preview only, and it cannot be closed. To keep any of it, copy the text into your own document.
+> This manual is built into the program: there is no file on disk, it opens in preview only, and you can close it at any time — reopen it from Help → Manual. To keep any of it, copy the text into your own document.
 
 ## Three modes
 
@@ -207,7 +208,7 @@ Settings, drafts and history live on this machine only. No account, no upload, n
 
 シンプルで軽く、使いやすい Markdown / テキストエディタです。ファイルはこの PC 内だけで読み書きし、ネットワークにも接続しません。
 
-> このマニュアルは本体に組み込まれています：ディスク上にファイルはなく、プレビューのみ、閉じることもできません。残したい部分はご自分の文書にコピーしてください。
+> このマニュアルは本体に組み込まれています：ディスク上にファイルはなく、プレビューのみですが、いつでも閉じられます。「ヘルプ → 取扱説明書」から再度開けます。残したい部分はご自分の文書にコピーしてください。
 
 ## 3 つのモード
 
@@ -271,7 +272,7 @@ Settings, drafts and history live on this machine only. No account, no upload, n
 
 간단하고 가볍고 쓰기 좋은 Markdown / 텍스트 편집기입니다. 파일은 이 PC 안에서만 읽고 쓰며 네트워크에 연결하지 않습니다.
 
-> 이 설명서는 프로그램에 내장되어 있습니다: 디스크에 파일이 없고, 미리보기만 되며, 닫을 수도 없습니다. 남기고 싶은 부분은 직접 문서로 복사하세요.
+> 이 설명서는 프로그램에 내장되어 있습니다: 디스크에 파일이 없고 미리보기만 되지만 언제든 닫을 수 있습니다. "도움말 → 사용 설명서"에서 다시 열 수 있습니다. 남기고 싶은 부분은 직접 문서로 복사하세요.
 
 ## 세 가지 모드
 
@@ -335,7 +336,7 @@ Settings, drafts and history live on this machine only. No account, no upload, n
 
 Un éditeur Markdown et texte simple, léger et agréable. Les fichiers sont lus et écrits uniquement sur cette machine — sans réseau, sans envoi.
 
-> Ce manuel est intégré au programme : aucun fichier sur le disque, aperçu uniquement, et il ne peut pas être fermé. Pour en garder un passage, copiez le texte dans votre propre document.
+> Ce manuel est intégré au programme : aucun fichier sur le disque, aperçu uniquement, mais vous pouvez le fermer à tout moment et le rouvrir via Aide → Manuel. Pour en garder un passage, copiez le texte dans votre propre document.
 
 ## Trois modes
 
@@ -399,7 +400,7 @@ Réglages, brouillons et historique restent sur cette machine. Aucun compte, auc
 
 Ein einfacher, leichter und angenehmer Editor für Markdown und reinen Text. Dateien werden nur auf diesem Rechner gelesen und geschrieben — ohne Netzwerk, ohne Upload.
 
-> Dieses Handbuch ist ins Programm eingebaut: keine Datei auf der Festplatte, nur Vorschau, und es lässt sich nicht schließen. Um etwas daraus zu behalten, kopieren Sie den Text in ein eigenes Dokument.
+> Dieses Handbuch ist ins Programm eingebaut: keine Datei auf der Festplatte, nur Vorschau – Sie können es aber jederzeit schließen und über Hilfe → Handbuch erneut öffnen. Um etwas daraus zu behalten, kopieren Sie den Text in ein eigenes Dokument.
 
 ## Drei Modi
 
@@ -463,7 +464,7 @@ Einstellungen, Entwürfe und Verlauf bleiben auf diesem Rechner. Kein Konto, kei
 
 Un editor de Markdown y texto plano sencillo, ligero y agradable. Los archivos se leen y escriben solo en este equipo: sin red, sin subidas.
 
-> Este manual está integrado en el programa: no hay archivo en el disco, solo vista previa, y no se puede cerrar. Para conservar algo, copia el texto en tu propio documento.
+> Este manual está integrado en el programa: no hay archivo en el disco y solo se puede previsualizar, pero puedes cerrarlo cuando quieras y volver a abrirlo desde Ayuda → Manual. Para conservar algo, copia el texto en tu propio documento.
 
 ## Tres modos
 
@@ -527,7 +528,7 @@ Ajustes, borradores e historial se quedan en este equipo. Sin cuenta, sin subida
 
 Um editor de Markdown e texto simples, leve e agradável. Os arquivos são lidos e gravados só nesta máquina: sem rede, sem envio.
 
-> Este manual é embutido no programa: não há arquivo no disco, só visualização, e não pode ser fechado. Para guardar algum trecho, copie o texto para o seu próprio documento.
+> Este manual é embutido no programa: não há arquivo no disco e só há visualização, mas você pode fechá-lo a qualquer momento e reabri-lo em Ajuda → Manual. Para guardar algum trecho, copie o texto para o seu próprio documento.
 
 ## Três modos
 

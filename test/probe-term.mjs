@@ -199,9 +199,7 @@ ok('彩色是真的：红 / 绿 / 蓝 / 青 / 品红 / 黄 六个色各不相同
   new Set([pal.red, pal.green, pal.blue, pal.cyan, pal.magenta, pal.yellow].map((x) => String(x).toLowerCase())).size === 6,
   JSON.stringify([pal.red, pal.green, pal.blue, pal.cyan, pal.magenta, pal.yellow]));
 const themeNow = await c.ev(`document.body.dataset.theme`);
-/* 主题族把 data-theme 扩成 vscode-light / vscode-dark / light / dark，
-   明暗一律看后缀，不要写死等于 light（默认已是 vscode-light）。 */
-if (/light$/.test(themeNow)) {
+if (themeNow === 'light') {
   ok('浅色主题：默认字色是深的，不是白纸白字',
     lum(pal.white) < 0.55 && lum(pal.brightWhite) < 0.3,
     JSON.stringify({ white: pal.white, brightWhite: pal.brightWhite, lum: [lum(pal.white), lum(pal.brightWhite)] }));

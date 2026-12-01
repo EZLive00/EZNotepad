@@ -913,7 +913,7 @@ const cpMix = await ev(`(() => {
 ok('复制为 Markdown：标题与列表之间空一行', cpMix === '## 标题\n\n- 甲', JSON.stringify(cpMix));
 await ev('window.__snp.editor.clearBlockSel()');
 
-/* 内置使用手册：帮助菜单能进、只读预览、关不掉。
+/* 内置使用手册：帮助菜单能进、只读预览、可关闭且关掉后能再开。
    「首次开机自动打开」那条在离线不变量里验（真机这一次跑时 manualSeen 早已置位）。 */
 await ev(`window.__snp.commands.manual()`);
 await sleep(420);
@@ -933,25 +933,38 @@ ok('手册以预览模式打开且不脏（没有可保存的东西）', man.mod
   JSON.stringify({ mode: man.mode, dirty: man.dirty }));
 ok('手册正文不是空壳', man.chars > 600, String(man.chars));
 
-/* 手册标签上**根本不画关闭键**：它关不掉，摆一个按了只弹提示的 × 是骗人。
-   中键与 Ctrl+W 都会落到 closeTab，一并验一遍。 */
-ok('手册标签上没有关闭键', await ev(`(() => {
-  const man = [...document.querySelectorAll('.tab')].find((t) => t.querySelector('.tab-name').textContent === '使用手册.md');
-  return !!man && !man.querySelector('.tab-close') && !!man.querySelector('.tab-builtin');
-})()`));
+/* 手册可关闭：标签画正常 ×，× 与中键都走 closeTab；关掉后从帮助菜单随时再开。 */
+const manTabHas = async (sel) => ev(`(() => {
+  const man = [...document.querySelectorAll('.tab')].find((t) => t.querySelector('.tab-name')?.textContent === '使用手册.md');
+  return !!man && !!man.querySelector('${sel}');
+})()`);
+ok('手册标签有正常关闭键', await manTabHas('.tab-close'));
+ok('手册标签不再画内置的文档图标', !(await manTabHas('.tab-builtin')));
+const manTabExists = () => ev(`[...document.querySelectorAll('.tab-name')].some((x) => x.textContent === '使用手册.md')`);
 
 await ev(`(() => {
-  const man = [...document.querySelectorAll('.tab')].find((t) => t.querySelector('.tab-name').textContent === '使用手册.md');
+  const man = [...document.querySelectorAll('.tab')].find((t) => t.querySelector('.tab-name')?.textContent === '使用手册.md');
+  if (!man) return false;
+  man.querySelector('.tab-close').click();
+  return true;
+})()`);
+await sleep(320);
+ok('点 × 能关掉手册', !(await manTabExists()));
+
+await ev(`window.__snp.commands.manual()`);
+await sleep(420);
+ok('关掉后还能从帮助菜单再开', await ev(`window.__snp.getActiveTab()?.builtin === 'manual'`));
+
+await ev(`(() => {
+  const man = [...document.querySelectorAll('.tab')].find((t) => t.querySelector('.tab-name')?.textContent === '使用手册.md');
   if (!man) return false;
   man.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }));
   return true;
 })()`);
 await sleep(320);
-const manStill = await ev(`(() => {
-  const t = window.__snp.getActiveTab();
-  return t ? t.builtin : null;
-})()`);
-ok('中键点手册标签也关不掉', manStill === 'manual', String(manStill));
+ok('中键点手册标签也能关掉', !(await manTabExists()));
+await ev(`window.__snp.commands.manual()`);
+await sleep(420);
 
 /* 手册只读：模式下拉里「所见即所得 / 编辑」要置灰并写明原因。
    以前那条守卫把 toast 关在「t.mode !== 'preview'」里 —— 手册本来就是预览，

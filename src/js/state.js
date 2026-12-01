@@ -14,11 +14,7 @@ export const LS = {
 };
 
 export const DEFAULTS = {
-  theme: 'auto',        // auto | light | dark（明暗偏好，与配色风格正交）
-  /* 配色风格：vscode（默认）对齐 VSCode Light/Dark Modern；classic 保留 2.0.x
-     那套暖橙 + 岛式深浅方向。两者和 theme 组合出 data-theme 的四个值：
-     vscode-light / vscode-dark / light / dark。 */
-  themeFamily: 'vscode', // vscode | classic
+  theme: 'auto',        // auto | light | dark
   lang: 'auto',         // auto = 跟随系统；其余为 zh-CN / zh-TW / en / ja / ko / fr / de / es / pt
   fontSize: 13.5,
   readWidth: 800,       // 正文栏宽（px）：宽窗口下正文居中的最大宽度，见 applyReadWidth()
@@ -99,8 +95,8 @@ export function createTab(name = tt('未命名.md'), content = '', path = null) 
     external: false,            // 是否为外部生成（对比结果 / 合并结果）
     quickNote: false,           // 是不是那份固定位置的速记（见 app.js openQuickNote）
     /* 内置文档（目前只有使用手册）：内容随程序走，没有磁盘路径、只允许预览、
-       关不掉，也不进会话。用一个字符串标记是哪一份，别做成布尔量 —— 以后
-       再加「更新日志」之类，加一个值就行。 */
+       不进会话；可关闭，关掉后从帮助菜单再开。用一个字符串标记是哪一份，
+       别做成布尔量 —— 以后再加「更新日志」之类，加一个值就行。 */
     builtin: null,
     ding: false,                // 钉住：不画关闭键，批量关闭也绕开它（见 app.js setDing）
     mtime: null,                // 上次读/写这个文件时的修改时间（毫秒），用于发现外部改动
