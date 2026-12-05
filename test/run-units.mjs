@@ -9,7 +9,7 @@
 // ============================================================
 import fs from 'node:fs';
 import { freeUntitledName, moveById } from '../src/js/taborder.js';
-import { slugify, headingSlugs, inline, renderMarkdown, codeSpanMd, splitCodeSpans } from '../src/js/markdown.js';
+import { slugify, headingSlugs, inline, renderMarkdown, codeSpanMd, splitCodeSpans, splitImgAlt, sanitizeSpanStyle, wrapInlineSpans, splitBlockAlign, outlineFromMarkdown, darkVariant } from '../src/js/markdown.js';
 import { extractOutline } from '../src/js/preview.js';
 import { diffLines, buildSideBySide, diffStats } from '../src/js/diff.js';
 import { blockItems, arrange, rangeText } from '../src/js/difflist.js';
@@ -1665,6 +1665,62 @@ ok('.svgz 不是 .svg（压缩过的要另走一条路）', !isSvgName('a.svgz')
 ok('svg 在中间不算', !isSvgName('a.svg.bak'));
 ok('没有文件名', !isSvgName(''));
 ok('null 不炸', !isSvgName(null));
+
+/* ---------- 文档排版：块对齐 / 图片对齐 / 行内颜色与字号 ----------
+   这三样都不是标准 Markdown，是「在别的编辑器里尽量少留残渣」的扩展。
+   测试守两件事：
+     ① 语法能往返（写进文件 → 读出来还是同一个意思）；
+     ② 白名单不能被人从文档绕过（一篇来路不明的 .md 不该能往 DOM 里塞东西）。 */
+
+/* 块尾属性：标题与段落各一条，锚点必须不含属性 */
+const hc = renderMarkdown('## 居中的标题 {.center}');
+ok('标题带 {.center} 渲染成居中', hc.includes('style="text-align:center"'));
+ok('属性不进标题文字', hc.includes('>居中的标题</h2>'));
+ok('锚点也不含属性', hc.includes('id="居中的标题"'));
+ok('段落块尾属性', renderMarkdown('一段话 {.right}').includes('<p style="text-align:right">一段话</p>'));
+ok('只有最后一行才算属性', renderMarkdown('第一行 {.center}\n第二行').includes('{.center}'));
+eq('splitBlockAlign 摘属性', splitBlockAlign('标题 {.center}').text, '标题');
+eq('splitBlockAlign 无属性', splitBlockAlign('标题').align, '');
+
+/* 图片：尺寸与对齐共用 alt 后缀，对齐排在尺寸后面 */
+eq('图片尺寸（回归）', splitImgAlt('图|300x200').width, 300);
+eq('图片对齐单独写', splitImgAlt('图|center').align, 'center');
+eq('图片尺寸 + 对齐', [splitImgAlt('图|300|center').width, splitImgAlt('图|300|center').align].join(','), '300,center');
+eq('对齐关键词大小写不敏感', splitImgAlt('图|CENTER').align, 'center');
+ok('居中图片用自动外边距（不用 text-align）',
+  renderMarkdown('![图|300|center](a.png)').includes('display:block;margin-left:auto;margin-right:auto'));
+
+/* 行内颜色 / 字号：白名单 */
+eq('颜色放行', sanitizeSpanStyle('color:#ce2c31'), 'color:#ce2c31');
+eq('字号放行', sanitizeSpanStyle('font-size:17px'), 'font-size:17px');
+eq('两样一起', sanitizeSpanStyle('color:#ce2c31;font-size:17px'), 'color:#ce2c31;font-size:17px');
+eq('不认识的属性丢掉', sanitizeSpanStyle('color:red;background:url(x)'), 'color:red');
+eq('!important 整条拒绝', sanitizeSpanStyle('color:red !important'), '');
+eq('字号非 px 拒绝', sanitizeSpanStyle('font-size:2em'), '');
+eq('字号越界拒绝', sanitizeSpanStyle('font-size:200px'), '');
+ok('渲染出真 span', /<span style="color:#ce2c31[^"]*">红<\/span>/.test(renderMarkdown('<span style="color:#ce2c31">红</span>')));
+ok('span 里的粗体照常解析', renderMarkdown('<span style="color:#ce2c31">**红粗**</span>').includes('<strong>红粗</strong>'));
+eq('非白名单值不还原成标签', wrapInlineSpans('&lt;span style=&quot;font-size:2em&quot;&gt;x&lt;/span&gt;'),
+  '&lt;span style=&quot;font-size:2em&quot;&gt;x&lt;/span&gt;');
+
+/* 安全：来路不明的文档不能变成 DOM */
+ok('script 原样转义', !/<script/i.test(renderMarkdown('<script>alert(1)</script>')));
+ok('iframe 原样转义', !/<iframe/i.test(renderMarkdown('<iframe src="x"></iframe>')));
+ok('事件属性不生效', !/<img[^>]+onerror/i.test(renderMarkdown('<img src=x onerror=alert(1)>')));
+ok('未闭合 span 整段降级', !/<span style/.test(renderMarkdown('<span style="color:red">后面的文字')));
+ok('被拒的开标签不带出孤立闭标签', !/<\/span>/.test(renderMarkdown('<span style="font-size:200px">x</span>')));
+
+/* 大纲：带对齐的标题，锚点文字要和对齐无关 */
+eq('大纲不含对齐属性', outlineFromMarkdown('## 标题 {.center}').map((x) => x.text).join('|'), '标题');
+
+/* 深色主题的提亮版：同色相、只抬亮度，且抬到深色纸面上够看 */
+const dkRed = darkVariant('#ce2c31');
+ok('深色版是合法 hex', /^#[0-9a-f]{6}$/.test(dkRed), dkRed);
+ok('深色版比原色亮', parseInt(dkRed.slice(1), 16) > parseInt('ce2c31', 16), dkRed);
+eq('同一原色只算一次（缓存）', darkVariant('#ce2c31'), dkRed);
+eq('命名色也能提亮', /^#[0-9a-f]{6}$/.test(darkVariant('#ff0000')), true);
+ok('渲染时带 --dk', /--dk:#[0-9a-f]{6}/.test(renderMarkdown('<span style="color:#ce2c31">x</span>')));
+ok('--dk 不进文件（白名单不认它）', sanitizeSpanStyle('color:#ce2c31;--dk:#ff4249') === 'color:#ce2c31');
 
 /* ---------- 汇总 ---------- */
 const fail = out.filter((r) => !r.ok);

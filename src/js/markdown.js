@@ -40,14 +40,249 @@ export function resolveDocImg(src, docDir) {
  * 目录跳转靠它，所以规则必须稳定 —— 改这里等于让旧目录里的链接失效。
  */
 /**
- * 图片 alt 里可以带尺寸：`![示意图|300](a.png)`、`![示意图|300x200](a.png)`。
+ * 图片 alt 里可以带尺寸：`![示意图|300](a.png)`、`![示意图|300x200](a.png)`，
+ * 以及对齐：`![示意图|300x200|center](a.png)`、`![示意图|center](a.png)`。
+ *
  * 用 alt 承载而不是另发明一套语法，是因为 alt 本来就是「图片的描述」，
- * 换成 <img width> 之后任何 Markdown 阅读器都能原样接受。
+ * 换成 <img width> 之后任何 Markdown 阅读器都能原样接受。对齐也放在这里：
+ * alt 只在图片加载失败时才被看见，所以别的编辑器**不会露出语法的残渣**
+ * （块尾的 `{.center}` 做不到这一点，那是块级语法唯一的代价）。
+ *
+ * 对齐必须排在尺寸**后面**：`|300|center` 而不是 `|center|300`，
+ * 这样解析是「先摘尾部的对齐词，剩下的再按尺寸读」，两种都只写时也不歧义。
  */
 export function splitImgAlt(alt) {
-  const m = /^(.*?)\s*\|\s*(\d{1,4})(?:\s*x\s*(\d{1,4}))?\s*$/.exec(alt || '');
-  if (!m) return { text: alt || '', width: 0, height: 0 };
-  return { text: m[1], width: Number(m[2]) || 0, height: Number(m[3]) || 0 };
+  let s = String(alt || '');
+  let align = '';
+  const a = /\s*\|\s*(left|center|right)\s*$/i.exec(s);
+  if (a) {
+    align = a[1].toLowerCase();
+    s = s.slice(0, a.index);
+  }
+  const m = /^(.*?)\s*\|\s*(\d{1,4})(?:\s*x\s*(\d{1,4}))?\s*$/.exec(s);
+  if (!m) return { text: s, width: 0, height: 0, align };
+  return { text: m[1], width: Number(m[2]) || 0, height: Number(m[3]) || 0, align };
+}
+
+/* ============================================================
+ * 行内 HTML 白名单：<span style="color:…;font-size:…">
+ *
+ * 为什么只放行这一种标签：颜色和字号在 Markdown 世界里**没有**纯文本写法，
+ * 所有编辑器（Typora / Obsidian / VS Code）实现它时都用内联 HTML。用
+ * `[文字]{color=red}` 这类属性语法反而更糟 —— GitHub 会把方括号和属性原样
+ * 显示出来，而 <span style> 被它 sanitize 之后至少只剩文字本身。
+ *
+ * 放行的代价是必须自己当守门人：文档内容不可信（可能来自别人给的 .md、
+ * 也可能是粘贴进来的网页），所以这里是**严格白名单**而非黑名单 ——
+ * 标签只认 span，属性只认 style，style 里只认 color / font-size，
+ * 两个值再各自用锚定的正则校验。其余一切原样交给 escapeHtml 变文本。
+ * ============================================================ */
+
+/** 命名色只认这 16 个 CSS 基础色 + 几个常用的，别把 148 个全列进来。
+ *  存成「名字 → hex」而不是集合：算深色提亮版时需要具体色值。 */
+const NAMED_HEX = {
+  black: '#000000', silver: '#c0c0c0', gray: '#808080', grey: '#808080',
+  white: '#ffffff', maroon: '#800000', red: '#ff0000', purple: '#800080',
+  fuchsia: '#ff00ff', green: '#008000', lime: '#00ff00', olive: '#808000',
+  yellow: '#ffff00', navy: '#000080', blue: '#0000ff', teal: '#008080',
+  aqua: '#00ffff', orange: '#ffa500', brown: '#a52a2a', crimson: '#dc143c',
+  tomato: '#ff6347', gold: '#ffd700', indigo: '#4b0082', pink: '#ffc0cb',
+};
+
+/* 锚定到字符串首尾：防止 `color:red;background:url(x)` 这种「第二个分号后面
+   夹带私货」的写法漏过去（split(';') 之后每段仍然要求整段匹配，所以双重保险） */
+const RE_COLOR = /^(#[0-9a-f]{3}|#[0-9a-f]{6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(?:0|1|0?\.\d+)\s*\))$/i;
+const RE_SIZE = /^(\d{1,3}(?:\.\d)?)px$/i;
+
+/** 字号范围：比正文（15px 左右）小一档到能当标题用，再大就是排版事故了 */
+export const SPAN_SIZE_MIN = 10;
+export const SPAN_SIZE_MAX = 96;
+
+/* ---------------- 深色主题的提亮版 ----------------
+   色板是按**浅底 ≥ 4.5:1** 挑的，同一批值放进近黑的纸面只剩 2.8~4.3:1。
+   深色下必须亮一档，但 CSS 没有「把元素自己设的颜色提亮」这种能力：
+     · filter: brightness() 对 **inline 元素不生效**（inline 不建立层叠上下文，
+       实测深色下颜色纹丝不动 —— 这一版最早就是这么写的）；
+     · color-mix(… currentColor …) 里的 currentColor 取的是**继承色**
+       （即正文色），不是元素自己设的那个。
+   所以提亮值在**渲染时**算好，塞进同一个 span 的 `--dk` 变量，深色主题用
+   一条 !important 覆盖。文件里仍然只存原色：sanitizeSpanStyle 不认
+   `--dk`，序列化时会被丢掉。 */
+const DARK_PAPER = [13, 14, 16];           // #0d0e10，深色主题的纸面
+/* 目标对比度。4.5 是 AA 的正文底线，但深底上的彩色小字按 5:1 提亮后实测
+   仍然「看着发灰」（截图核过两轮）—— 深色下浅字的视觉重量要更高一档才立得住。
+   6.5 是往上试到「醒目但不到刺眼」的那一档 */
+const DARK_MIN_RATIO = 6.5;
+const liftCache = new Map();
+
+const hexToRgb = (hex) => {
+  let h = String(hex).replace('#', '');
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  if (!/^[0-9a-f]{6}$/i.test(h)) return null;
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+};
+const toHex = (rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
+const lin = (c) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+const lum = (rgb) => 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+const ratioOn = (rgb, bg) => {
+  const [a, b] = [lum(rgb), lum(bg)].sort((x, y) => y - x);
+  return (a + 0.05) / (b + 0.05);
+};
+
+const rgbToHsl = (rgb) => {
+  const [r, g, b] = rgb.map((v) => v / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (!d) return [0, 0, l];
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h;
+  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return [h / 6, s, l];
+};
+const hslToRgb = (h, s, l) => {
+  if (!s) { const v = Math.round(l * 255); return [v, v, v]; }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const f = (t) => {
+    let u = t < 0 ? t + 1 : (t > 1 ? t - 1 : t);
+    if (u < 1 / 6) return p + (q - p) * 6 * u;
+    if (u < 1 / 2) return q;
+    if (u < 2 / 3) return p + (q - p) * (2 / 3 - u) * 6;
+    return p;
+  };
+  return [f(h + 1 / 3), f(h), f(h - 1 / 3)].map((v) => Math.round(v * 255));
+};
+
+/**
+ * 同一色相、提亮到深色纸面够看的版本（结果按原色缓存）。
+ *
+ * 在 HSL 里做而不是直接混白 / 乘系数：
+ *   · 混白会把饱和度冲淡，红变成粉（#ce2c31 → #e0787b，实测看着发灰发粉）；
+ *   · 乘系数对纯色根本无效 —— #ff0000 的 g/b 都是 0，乘任何系数还是 0。
+ * 所以保持 h 不动、只抬 l，同时把 s 补高一截（提亮本身就会掉饱和）。
+ */
+export function darkVariant(hex) {
+  if (liftCache.has(hex)) return liftCache.get(hex);
+  const rgb = hexToRgb(hex);
+  if (!rgb) { liftCache.set(hex, ''); return ''; }
+  const [h, s] = rgbToHsl(rgb);
+  const s2 = Math.min(1, s * 1.18);
+  let out = '';
+  for (let l = 0.28; l <= 0.94; l += 0.02) {
+    const c = hslToRgb(h, s2, l);
+    if (ratioOn(c, DARK_PAPER) >= DARK_MIN_RATIO) { out = toHex(c); break; }
+  }
+  liftCache.set(hex, out);
+  return out;
+}
+
+/** 把白名单允许的颜色写法归一成 hex（深色提亮要用具体数值） */
+function colorToHex(v) {
+  const s = String(v).trim().toLowerCase();
+  if (NAMED_HEX[s]) return NAMED_HEX[s];
+  if (s.startsWith('#')) return hexToRgb(s) ? toHex(hexToRgb(s)) : '';
+  const m = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/.exec(s);
+  if (!m) return '';
+  const rgb = [1, 2, 3].map((i) => Math.min(255, Number(m[i])));
+  return toHex(rgb);
+}
+
+/**
+ * 给一段**已经清洗过**的 style 补上深色版。
+ *
+ * 所有写 span style 的地方都必须走这里 —— 渲染时一次、编辑时改色 / 改字号
+ * 又一次。⛔ 只在渲染那条路补是不够的：用户在编辑区里换完颜色，
+ * wysiwyg 会用 sanitizeSpanStyle 把 style 重建一遍（那是有意为之，
+ * `--dk` 必须被丢掉才不入文件），重建完 `--dk` 就没了，深色主题下这句
+ * 彩色字不再提亮 —— 而它看上去「刚才还好好的」。
+ */
+export function withDarkVariant(st) {
+  const m = /(?:^|;)color:([^;]+)/i.exec(st);
+  const dk = m ? darkVariant(colorToHex(m[1])) : '';
+  return st + (dk ? ';--dk:' + dk : '');
+}
+
+/**
+ * 清洗一段 style 值，只留下白名单内的声明。
+ * @returns {string} 形如 `color:#ce2c31;font-size:17px`；全被拒时返回空串
+ */
+export function sanitizeSpanStyle(raw) {
+  const keep = [];
+  for (const part of String(raw || '').split(';')) {
+    const i = part.indexOf(':');
+    if (i < 0) continue;
+    const key = part.slice(0, i).trim().toLowerCase();
+    const val = part.slice(i + 1).trim().toLowerCase();
+    if (!val) continue;
+    if (key === 'color') {
+      if (NAMED_HEX[val]) { keep.push('color:' + val); continue; }
+      if (RE_COLOR.test(val) && /^(#|rgb)/i.test(val)) keep.push('color:' + val);
+      continue;
+    }
+    if (key === 'font-size') {
+      const m = RE_SIZE.exec(val);
+      if (!m) continue;
+      const n = Number(m[1]);
+      if (n >= SPAN_SIZE_MIN && n <= SPAN_SIZE_MAX) keep.push(`font-size:${n}px`);
+    }
+  }
+  return keep.join(';');
+}
+
+/**
+ * 把**已经过 escapeHtml** 的行内文本里的 span 还原成真标签，其余一律不动。
+ *
+ * 放在转义之后是为了安全：任何没通过清洗的标签此时都已经是 `&lt;…&gt;`
+ * 形态，天然不会变成 DOM。通过清洗的那一段，值和属性名都已经被重建
+ * （不是原文拼接），所以也不存在把用户原文塞进属性里的路径。
+ *
+ * 配平判断也在这里做（在转义态上做，等价且只剩一个入口）：不配平时
+ * **整段原样返回**，一个标签都不还原。
+ */
+export function wrapInlineSpans(escaped) {
+  const s = String(escaped);
+  if (s.indexOf('&lt;span') < 0) return s;
+
+  /* 只认「span + style + 引号值」这一种形态。值里带 `&`（比如原文是
+     `color:a&amp;b`）的候选一律认不出来 —— 那本来也过不了白名单，
+     让它留在文本态是对的。
+     引号要同时认 `&quot;` 和裸 `"`：预览与导出走 markdown.js 的 escapeHtml
+     （会转引号），而所见即所得的内核走它自己的 escapeHtml（**不转**引号，
+     属性另有 escapeAttr）。只认一种的话，编辑区里那层颜色永远出不来。
+     开标签那段必须带捕获组：替换回调靠 `tok.charAt(4)` 区分闭标签之外，
+     还要靠捕获组拿到 style 值。 */
+  const re = /&lt;span\s+style=(?:"([^"&]*)"|&quot;([^"&]*)&quot;)\s*&gt;|&lt;\/span\s*&gt;/gi;
+
+  /* 一遍扫平衡：先出现闭标签、或最后还有没关的，都判不配平 */
+  let depth = 0;
+  let m;
+  while ((m = re.exec(s))) {
+    if (m[0].charAt(4) === '/') {
+      if (depth === 0) return s;
+      depth--;
+    } else depth++;
+  }
+  if (depth !== 0) return s;
+
+  /* 栈式配对而不是「先全开再全关」：开标签被白名单拒绝时，它那一层的闭标签
+     也必须留在文本态。否则会剩一个孤立的真 `</span>` —— 轻则被浏览器忽略，
+     重则把外层某个 span 提前闭合，一段文字莫名不再着色。 */
+  const stack = [];
+  return s.replace(re, (tok, q1, q2) => {
+    if (tok.charAt(4) === '/') {
+      if (!stack.length) return tok;
+      return stack.pop() ? '</span>' : tok;
+    }
+    const st = sanitizeSpanStyle(q1 !== undefined ? q1 : q2);
+    stack.push(!!st);
+    if (!st) return tok;
+    /* 深色主题的提亮值跟着同一个 span 走（理由见 DARK_PAPER 上面那段） */
+    return `<span style="${withDarkVariant(st)}">`;
+  });
 }
 
 export function slugify(text) {
@@ -178,13 +413,22 @@ export function inline(text, imgResolver) {
 
   s = escapeHtml(s);
 
-  // 图片 ![alt](src "title")，alt 里可以带尺寸：![说明|300](a.png) 或 |300x200
+  /* span 白名单：配平判断与清洗都在 wrapInlineSpans 里做（它只认转义态，
+     不配平就整段原样返回，绝不生成半对标签） */
+  s = wrapInlineSpans(s);
+
+  // 图片 ![alt](src "title")，alt 里可以带尺寸：![说明|300](a.png) 或 |300x200，尾部还能带 |center
   s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;([^&]*)&quot;)?\)/g,
     (_, alt, src, title) => {
-      const { text, width, height } = splitImgAlt(alt);
+      const { text, width, height, align } = splitImgAlt(alt);
       const shown = imgResolver ? imgResolver(src) : src;
       const dim = (width ? ` width="${width}"` : '') + (height ? ` height="${height}"` : '');
-      return `<img src="${shown}" alt="${text}"${dim}${title ? ` title="${title}"` : ''}>`;
+      /* 对齐用 block + 自动外边距，不用 text-align：img 是行内替换元素，
+         父元素的 text-align 只在图片独占一行时才碰巧有效，写着写着就会失效 */
+      const as = align === 'center'
+        ? ' style="display:block;margin-left:auto;margin-right:auto"'
+        : (align === 'right' ? ' style="display:block;margin-left:auto;margin-right:0"' : '');
+      return `<img src="${shown}" alt="${escapeAttr(text)}"${dim}${as}${title ? ` title="${title}"` : ''}>`;
     });
 
   // 链接 [text](href)
@@ -306,6 +550,18 @@ function uniqueSlug(text, opts) {
   const seen = opts.__slugs || (opts.__slugs = new Map());
   return nextSlug(seen, text);
 }
+
+/** 块尾对齐属性：`{.center}` / `{.right}` / `{.left}` */
+export function splitBlockAlign(text) {
+  const s = String(text);
+  const m = /\s*\{\.(left|center|right)\}\s*$/i.exec(s);
+  if (!m) return { text: s, align: '' };
+  return { text: s.slice(0, m.index), align: m[1].toLowerCase() };
+}
+
+/** 对齐写成内联 style 而不是 class：导出的 HTML / PDF 是脱离本应用存在的，
+    带一份需要额外样式表的 class 出去，等于在别人的文档里丢效果 */
+const alignAttr = (align) => (align ? ` style="text-align:${align}"` : '');
 
 /**
  * 提示块（callout / alert，Obsidian 与 GitHub alerts 同款语法）：
@@ -438,7 +694,10 @@ export function renderMarkdown(md, opts = {}) {
     if (h) {
       flushList();
       const lv = h[1].length;
-      out.push(`<h${lv} id="${escapeAttr(uniqueSlug(h[2], opts))}">${inline(h[2], resolveImg)}</h${lv}>`);
+      /* 块尾属性 `{.center}` 必须在算锚点**之前**摘掉：带着它算出来的 id
+         会多出 `-center`，目录里的链接和旧文档里已有的链接就全对不上了 */
+      const ba = splitBlockAlign(h[2]);
+      out.push(`<h${lv} id="${escapeAttr(uniqueSlug(ba.text, opts))}"${alignAttr(ba.align)}>${inline(ba.text, resolveImg)}</h${lv}>`);
       i++;
       continue;
     }
@@ -536,6 +795,8 @@ export function renderMarkdown(md, opts = {}) {
 
     // 段落（连续非空行合并，行尾两个空格 = 硬换行）
     flushList();
+    /* 先收原文再统一 inline：块尾的 `{.center}` 得在拼 HTML **之前**摘掉，
+       否则它会被行内解析器当成正文原样画出来 */
     const para = [];
     while (
       i < lines.length &&
@@ -547,11 +808,18 @@ export function renderMarkdown(md, opts = {}) {
       !/^\s*\d+[.)]\s+/.test(lines[i]) &&
       !/^\s*([-*_])\s*(\1\s*){2,}$/.test(lines[i])
     ) {
-      const l = lines[i];
-      para.push(l.endsWith('  ') ? inline(l.trimEnd(), resolveImg) + '<br>' : inline(l, resolveImg));
+      para.push(lines[i]);
       i++;
     }
-    if (para.length) out.push(`<p>${para.join('\n')}</p>`);
+    if (para.length) {
+      /* 只认最后一行：一段里出现两次的话，前者是正文、后者才是属性 */
+      const ba = splitBlockAlign(para[para.length - 1]);
+      if (ba.align) para[para.length - 1] = ba.text;
+      const body = para
+        .map((l) => (l.endsWith('  ') ? inline(l.trimEnd(), resolveImg) + '<br>' : inline(l, resolveImg)))
+        .join('\n');
+      out.push(`<p${alignAttr(ba.align)}>${body}</p>`);
+    }
   }
   flushList();
   return `<div class="md">${out.join('\n')}</div>`;
@@ -566,7 +834,12 @@ export function outlineFromMarkdown(md) {
     if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
     if (inFence) return;
     const m = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
-    if (m) res.push({ level: m[1].length, text: m[2].replace(/[*_`~]/g, ''), line: idx });
+    if (m) {
+      /* 块尾对齐属性不是标题的一部分：带着它算出来的锚点和渲染端不一致，
+         目录里的链接就跳不过去了（app.js 的 headingSlugs 也吃这串文字） */
+      const t = splitBlockAlign(m[2]).text;
+      res.push({ level: m[1].length, text: t.replace(/[*_`~]/g, ''), line: idx });
+    }
   });
   return res;
 }

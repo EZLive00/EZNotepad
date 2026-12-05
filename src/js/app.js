@@ -10,7 +10,7 @@ import { renderPreview, extractOutline } from './preview.js';
 import { outlineFromMarkdown, headingSlugs } from './markdown.js';
 import { splitFrontmatter, parseFrontmatter, allTags } from './frontmatter.js';
 import { propsHtml } from './propbar.js';
-import { WysiwygEditor, relabelCallouts } from './wysiwyg.js';
+import { WysiwygEditor, relabelCallouts, canAlignBlock } from './wysiwyg.js';
 import { PlainEditor } from './editor/plain-editor.js';
 import { toast, dialog, confirmBox, contextMenu } from './ui.js';
 import { MergeWizard } from './mergewizard.js';
@@ -3219,6 +3219,66 @@ function wysCmd(fn) {
   fn(wys);
 }
 
+/**
+ * 文档色板。⛔ 别拿主题变量（--red-11 之类）当文档色：那会随主题变，
+ * 写进文件的就不是一个确定的颜色了。这里全是写死的值，挑选标准是
+ * 「在浅色纸面 #ffffff 上对比度 ≥ 4.5:1」；深色主题由 CSS 统一提亮一档
+ * （见 styles.css 里那两条 filter）。加色前先用对比度算一遍，别凭眼睛。
+ */
+const TEXT_COLORS = [
+  { key: '红', hex: '#ce2c31' },
+  { key: '橙', hex: '#cc4e00' },
+  { key: '琥珀', hex: '#ab6400' },
+  { key: '绿', hex: '#218358' },
+  { key: '青', hex: '#008573' },
+  { key: '蓝', hex: '#0d74ce' },
+  { key: '紫', hex: '#6550b9' },
+  { key: '品红', hex: '#8145b5' },
+  { key: '灰', hex: '#545a62' },
+];
+
+/* 字号档位：围绕正文（约 15px）给六档，够表达「小一点 / 大一点 / 当小标题」。
+   不做任意 px —— 排版失控都是从「我就手动调一下」开始的，而且任意值
+   在别的编辑器里更没法对齐 */
+const TEXT_SIZES = [12, 14, 17, 20, 24, 28];
+
+/** 块级对齐（段落 / 标题）。列表、引用、表格没有这个概念，给一句说明就够 */
+function alignBlock(align) {
+  wysCmd((w) => {
+    const n = w.setBlockAlign(align);
+    if (!n) { toast(tt('列表、引用和表格没有对齐设置')); return; }
+    const word = { left: tt('左对齐'), center: tt('居中'), right: tt('右对齐') };
+    toast(align ? tt('这一段已{how}', { how: word[align] }) : tt('这一段已取消对齐'));
+  });
+}
+
+/** 给选中的文字改颜色 / 字号 */
+function spanStyle(patch) {
+  wysCmd((w) => {
+    if (!w.applySpanStyle(patch)) toast(tt('请先选中要改的文字'));
+  });
+}
+
+/** 选区当前的颜色与字号（色板 / 字号档的点亮依据） */
+function spanStyleNow() {
+  return wys && wys.currentSpanStyle ? wys.currentSpanStyle() : { color: '', size: 0 };
+}
+/** 当前块的对齐；null = 这个块不支持对齐（菜单据此不摆那一行） */
+function alignNow() {
+  return wys && wys.currentAlign ? wys.currentAlign() : null;
+}
+/** 光标处的图片对齐；null = 光标不在图片上 */
+function imageAlignNow() {
+  return wys && wys.currentImageAlign ? wys.currentImageAlign() : null;
+}
+/** 图片对齐：落点是 alt 后缀，和段落对齐是两套（各自在别的编辑器里退化最轻） */
+function imageAlign(align) {
+  wysCmd((w) => {
+    /* 成功不用提示：图片当场挪位，看得见 */
+    if (!w.setImageAlign(align)) toast(tt('请把光标放到图片上'));
+  });
+}
+
 /** 表格列对齐 */
 function alignColumn(w, align) {
   if (!w.isInTable()) { toast(tt('请先把光标放进表格')); return; }
@@ -4488,6 +4548,18 @@ const commands = {
   tableAlignCenter: () => wysCmd((w) => alignColumn(w, 'center')),
   tableAlignRight: () => wysCmd((w) => alignColumn(w, 'right')),
   tableAlignNone: () => wysCmd((w) => alignColumn(w, '')),
+  alignBlockLeft: () => alignBlock('left'),
+  alignBlockCenter: () => alignBlock('center'),
+  alignBlockRight: () => alignBlock('right'),
+  alignBlockNone: () => alignBlock(''),
+  imageAlignLeft: () => imageAlign('left'),
+  imageAlignCenter: () => imageAlign('center'),
+  imageAlignRight: () => imageAlign('right'),
+  imageAlignNone: () => imageAlign(''),
+  textColor: (hex) => spanStyle({ color: hex }),
+  textColorNone: () => spanStyle({ color: '' }),
+  textSize: (px) => spanStyle({ size: px }),
+  textSizeNone: () => spanStyle({ size: 0 }),
   toggleTheme: () => {
     settings.theme = settings.theme === 'auto' ? 'light' : settings.theme === 'light' ? 'dark' : 'auto';
     saveSettings();
@@ -5806,7 +5878,20 @@ function bindEvents() {
          表格里那一截足有 11 项，找「右对齐」得从上往下数。现在按「文字 / 段落 /
          表格」分组，同族动作横排一行：高度从约 870px 降到约 340px，
          当前标题级别和本列对齐方式还能点亮，不用点进去试 */
+      /* 光标落在图片上时，菜单顶上加一组「图片」：宽度用右下角拖，
+         这里只管对齐。快照一次就够 —— 菜单点完即关，不会需要在打开期间刷新 */
+      const imgAlign = imageAlignNow();
       const items = [
+        ...(imgAlign === null ? [] : [
+          { head: tt('图片') },
+          { lead: tt('对齐'), row: [
+            { label: tt('左'), aria: tt('图片左对齐'), hint: tt('图片左对齐'), checked: () => imgAlign === 'left', action: () => commands.imageAlignLeft() },
+            { label: tt('居中'), aria: tt('图片居中'), hint: tt('图片居中'), checked: () => imgAlign === 'center', action: () => commands.imageAlignCenter() },
+            { label: tt('右'), aria: tt('图片右对齐'), hint: tt('图片右对齐'), checked: () => imgAlign === 'right', action: () => commands.imageAlignRight() },
+            { label: tt('默认'), aria: tt('回到普通的行内图片'), hint: tt('回到普通的行内图片'), checked: () => imgAlign === '', action: () => commands.imageAlignNone() },
+          ] },
+        ]),
+
         { head: tt('文字') },
         { row: [
           { label: tt('加粗'), hint: tt('加粗'), icon: 'bold', iconOnly: true, shortcut: 'Ctrl+B', action: () => commands.bold() },
@@ -5819,6 +5904,29 @@ function bindEvents() {
              临时画一个比多几像素宽度更容易走样 */
           { label: tt('高亮'), hint: tt('把选中的文字标亮（==文字==）'), checked: selectionHighlighted, action: () => commands.highlight() },
         ] },
+        /* 颜色与字号：紧跟在加粗/斜体那一行下面，同属「文字」。
+           色板只画色点、不写色名（色名放 title），九个才排得下一行。
+           「默认」放在末尾单独一项：它是「去掉」，和九个色不是同一类动作 */
+        { lead: tt('颜色'), tight: true, row: [
+          ...TEXT_COLORS.map((c) => ({
+            label: tt(c.key),
+            hint: tt('{name}色文字', { name: tt(c.key) }),
+            swatch: c.hex,
+            iconOnly: true,
+            checked: () => spanStyleNow().color === c.hex,
+            action: () => commands.textColor(c.hex),
+          })),
+          { label: tt('默认'), aria: tt('恢复正文颜色'), hint: tt('恢复正文颜色'), checked: () => spanStyleNow().color === '', action: () => commands.textColorNone() },
+        ] },
+        { lead: tt('字号'), tight: true, row: [
+          ...TEXT_SIZES.map((n) => ({
+            label: String(n),
+            hint: tt('{n} 像素', { n }),
+            checked: () => spanStyleNow().size === n,
+            action: () => commands.textSize(n),
+          })),
+          { label: tt('默认'), aria: tt('恢复正文字号'), hint: tt('恢复正文字号'), checked: () => spanStyleNow().size === 0, action: () => commands.textSizeNone() },
+        ] },
 
         { head: tt('段落') },
         { row: [
@@ -5827,6 +5935,16 @@ function bindEvents() {
           { label: 'H2', checked: () => headingLevel() === 2, action: () => commands.h2() },
           { label: 'H3', checked: () => headingLevel() === 3, action: () => commands.h3() },
         ] },
+        /* 块级对齐只在段落 / 标题上摆（表格里下面那组「列对齐」才是对应的东西，
+           列表和引用压根没有这个概念，摆出来就是死按钮） */
+        ...(tbl || alignNow() === null ? [] : [
+          { lead: tt('对齐'), row: [
+            { label: tt('左'), aria: tt('这一段左对齐'), hint: tt('这一段左对齐'), checked: () => alignNow() === 'left', action: () => commands.alignBlockLeft() },
+            { label: tt('居中'), aria: tt('这一段居中'), hint: tt('这一段居中'), checked: () => alignNow() === 'center', action: () => commands.alignBlockCenter() },
+            { label: tt('右'), aria: tt('这一段右对齐'), hint: tt('这一段右对齐'), checked: () => alignNow() === 'right', action: () => commands.alignBlockRight() },
+            { label: tt('默认'), aria: tt('取消对齐'), hint: tt('取消对齐'), checked: () => alignNow() === '', action: () => commands.alignBlockNone() },
+          ] },
+        ]),
         { row: [
           { label: tt('无序列表'), hint: tt('无序列表'), icon: 'list', iconOnly: true, shortcut: 'Ctrl+Shift+8', action: () => commands.ul() },
           { label: tt('有序列表'), hint: tt('有序列表'), icon: 'list-ordered', iconOnly: true, shortcut: 'Ctrl+Shift+7', action: () => commands.ol() },
@@ -5861,10 +5979,10 @@ function bindEvents() {
           /* 四个方向的对齐都留在这里：主菜单已不再重复列表格操作，
              右键是唯一入口，少一个就等于功能丢了 */
           { lead: tt('对齐'), row: [
-            { label: tt('左'), hint: tt('本列左对齐'), checked: () => colAlign() === 'left', action: () => commands.tableAlignLeft() },
-            { label: tt('居中'), hint: tt('本列居中'), checked: () => colAlign() === 'center', action: () => commands.tableAlignCenter() },
-            { label: tt('右'), hint: tt('本列右对齐'), checked: () => colAlign() === 'right', action: () => commands.tableAlignRight() },
-            { label: tt('默认'), hint: tt('本列取消对齐'), checked: () => colAlign() === '', action: () => commands.tableAlignNone() },
+            { label: tt('左'), aria: tt('本列左对齐'), hint: tt('本列左对齐'), checked: () => colAlign() === 'left', action: () => commands.tableAlignLeft() },
+            { label: tt('居中'), aria: tt('本列居中'), hint: tt('本列居中'), checked: () => colAlign() === 'center', action: () => commands.tableAlignCenter() },
+            { label: tt('右'), aria: tt('本列右对齐'), hint: tt('本列右对齐'), checked: () => colAlign() === 'right', action: () => commands.tableAlignRight() },
+            { label: tt('默认'), aria: tt('本列取消对齐'), hint: tt('本列取消对齐'), checked: () => colAlign() === '', action: () => commands.tableAlignNone() },
           ] },
           { lead: tt('删除'), danger: true, row: [
             { label: tt('本行'), hint: tt('删除光标所在行'), action: () => commands.tableDelRow() },

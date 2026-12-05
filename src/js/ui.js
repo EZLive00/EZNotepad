@@ -147,7 +147,9 @@ export function contextMenu(x, y, items, { stayOnScroll = false } = {}) {
     if (it.disabled) b.disabled = true;
     // 菜单项文字少，光看「删行」猜不出上下文，靠 title 补一句完整说法
     b.title = (it.hint || it.label) + (it.shortcut ? `　${it.shortcut}` : '');
-    if (it.label) b.setAttribute('aria-label', it.label);
+    /* aria-label 默认取可见文字，但像「默认」这种会在一张菜单里出现两次
+       （颜色、字号各一颗），读屏听不出区别 —— 需要更完整说法的项目自己带 aria */
+    if (it.label) b.setAttribute('aria-label', it.aria || it.label);
     // 保住编辑区焦点与选区，否则「加粗」这类命令会找不到目标
     b.addEventListener('mousedown', (e) => e.preventDefault());
     b.onclick = () => run(it);
@@ -175,7 +177,9 @@ export function contextMenu(x, y, items, { stayOnScroll = false } = {}) {
     // 比竖着排省掉一大半高度，也不会让人以为它们各管一摊
     if (Array.isArray(it.row)) {
       const wrap = document.createElement('div');
-      wrap.className = 'ctx-row';
+      /* tight：这一行的药丸按内容宽度排（色板、字号档）。默认的 flex:1 会把
+         九个色点均分成九根长条，色块本身就没法看了 */
+      wrap.className = 'ctx-row' + (it.tight ? ' ctx-row-tight' : '');
       if (it.lead) {
         const l = document.createElement('span');
         l.className = 'ctx-lead';
@@ -187,7 +191,13 @@ export function contextMenu(x, y, items, { stayOnScroll = false } = {}) {
         // danger 可以标在整行上（「删除」一组的三个动作都危险），也可以标在单个药丸上
         const b = mkBtn('ctx-pill' + (it.danger || p.danger ? ' danger' : ''), p);
         if (p.checked && p.checked()) b.classList.add('on');
-        b.innerHTML = (p.icon ? iconHTML(p.icon) : '') + (p.iconOnly ? '' : `<span>${p.label}</span>`);
+        /* 色板药丸：只画一个色点。色值来自 app.js 里写死的表，不走用户输入；
+           即便如此也过一道白名单，免得哪天有人从文档里取色传进来 */
+        const sw = p.swatch && /^#[0-9a-f]{6}$/i.test(p.swatch)
+          ? `<i class="ctx-sw" style="background:${p.swatch}"></i>`
+          : '';
+        if (sw) b.dataset.sw = '1';
+        b.innerHTML = sw + (p.icon ? iconHTML(p.icon) : '') + (p.iconOnly ? '' : `<span>${p.label}</span>`);
         wrap.appendChild(b);
       });
       if (wrap.children.length > (it.lead ? 1 : 0)) menu.appendChild(wrap);

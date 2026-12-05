@@ -54,6 +54,8 @@ const DOCS = {
 - 行内 **粗体**、*斜体*、\`代码\`、==高亮==、~~删除线~~
 - 提示块：行首输入 [!info] 加空格，info / warning / danger / success 四种配色
 - 表格：输入 | 列 1 | 列 2 | 后回车，或按 Ctrl+Shift+T
+- 对齐：段落或标题末尾写 {.center} / {.right}，或右键「对齐」；图片写在 alt 里，如 ![](图|300|center)
+- 颜色与字号：选中文字后右键「颜色」「字号」。存进文件是 <span style="color:#ce2c31">，别的编辑器会丢掉样式、文字还在
 
 ## 文件
 
@@ -118,6 +120,8 @@ const DOCS = {
 - 行內 **粗體**、*斜體*、\`程式碼\`、==醒目==、~~刪除線~~
 - 提示區塊：行首輸入 [!info] 加空格，info / warning / danger / success 四種配色
 - 表格：輸入 | 欄 1 | 欄 2 | 後按 Enter，或按 Ctrl+Shift+T
+- 對齊：段落或標題末尾寫 {.center} / {.right}，或右鍵「對齊」；圖片寫在 alt 裡，如 ![](圖|300|center)
+- 顏色與字級：選取文字後右鍵「顏色」「字級」。存進檔案是 <span style="color:#ce2c31">，別的編輯器會丟掉樣式、文字還在
 
 ## 檔案
 
@@ -182,6 +186,8 @@ Selected blocks drag as a group. Moving up or down only works on a contiguous ru
 - Inline **bold**, *italic*, \`code\`, ==highlight==, ~~strikethrough~~
 - Callouts: type [!info] then a space at the start of a line — info / warning / danger / success
 - Tables: type | a | b | and press Enter, or press Ctrl+Shift+T
+- Alignment: end a paragraph or heading with {.center} / {.right}, or right-click → Align; images carry it in the alt text, e.g. ![](pic|300|center)
+- Color and size: select the text, then right-click → Color / Size. Stored as <span style="color:#ce2c31"> — other editors drop the style, the text stays
 
 ## Files
 
@@ -246,6 +252,8 @@ Settings, drafts and history live on this machine only. No account, no upload, n
 - インライン **太字**、*斜体*、\`コード\`、==ハイライト==、~~取り消し線~~
 - コールアウト：行頭で [!info] とスペース（info / warning / danger / success）
 - 表：| 列 1 | 列 2 | と入力して Enter、または Ctrl+Shift+T
+- 配置：段落や見出しの末尾に {.center} / {.right} を書くか、右クリック →「配置」。画像は alt に書きます（例: ![](pic|300|center)）
+- 色とサイズ：文字を選んで右クリック →「色」「サイズ」。ファイルには <span style="color:#ce2c31"> として保存され、他のエディタでは書式が落ちて文字だけ残ります
 
 ## ファイル
 
@@ -310,6 +318,8 @@ Settings, drafts and history live on this machine only. No account, no upload, n
 - 인라인 **굵게**, *기울임*, \`코드\`, ==형광펜==, ~~취소선~~
 - 콜아웃: 줄 앞에 [!info] 와 공백 (info / warning / danger / success)
 - 표: | 열 1 | 열 2 | 를 입력하고 Enter, 또는 Ctrl+Shift+T
+- 정렬: 문단이나 제목 끝에 {.center} / {.right}를 쓰거나 우클릭 → '정렬'. 이미지는 alt에 적습니다 (예: ![](pic|300|center))
+- 색과 크기: 글자를 선택하고 우클릭 → '색' '크기'. 파일에는 <span style="color:#ce2c31"> 로 저장되며, 다른 편집기에서는 서식이 사라지고 글자만 남습니다
 
 ## 파일
 
@@ -374,6 +384,8 @@ Les blocs sélectionnés se déplacent en groupe. Monter/descendre ne vaut que p
 - En ligne **gras**, *italique*, \`code\`, ==surligné==, ~~barré~~
 - Encadrés : tapez [!info] puis une espace en début de ligne — info / warning / danger / success
 - Tableaux : tapez | a | b | puis Entrée, ou Ctrl+Maj+T
+- Alignement : terminez un paragraphe ou un titre par {.center} / {.right}, ou clic droit → Aligner ; pour les images, c'est dans l'alt, ex. ![](img|300|center)
+- Couleur et taille : sélectionnez le texte puis clic droit → Couleur / Taille. Enregistré sous <span style="color:#ce2c31"> — les autres éditeurs perdent le style, le texte reste
 
 ## Fichiers
 
@@ -438,6 +450,8 @@ Ausgewählte Blöcke lassen sich als Gruppe ziehen. Nach oben/unten geht nur bei
 - Inline **fett**, *kursiv*, \`Code\`, ==markiert==, ~~durchgestrichen~~
 - Hinweisblöcke: am Zeilenanfang [!info] und ein Leerzeichen — info / warning / danger / success
 - Tabellen: | a | b | tippen und Enter, oder Strg+Umschalt+T
+- Ausrichtung: Absatz oder Überschrift mit {.center} / {.right} beenden, oder Rechtsklick → Ausrichten; bei Bildern im Alt-Text, z. B. ![](bild|300|center)
+- Farbe und Schriftgröße: Text markieren, dann Rechtsklick → Farbe / Größe. Gespeichert als <span style="color:#ce2c31"> — andere Editoren verlieren die Formatierung, der Text bleibt
 
 ## Dateien
 
@@ -502,6 +516,8 @@ Los bloques seleccionados se arrastran en grupo. Subir y bajar solo funciona en 
 - En línea **negrita**, *cursiva*, \`código\`, ==resaltado==, ~~tachado~~
 - Avisos: escribe [!info] y un espacio al inicio de la línea — info / warning / danger / success
 - Tablas: escribe | a | b | y pulsa Intro, o Ctrl+Mayús+T
+- Alineación: termina un párrafo o un título con {.center} / {.right}, o clic derecho → Alinear; en las imágenes va en el alt, p. ej. ![](img|300|center)
+- Color y tamaño: selecciona el texto y haz clic derecho → Color / Tamaño. Se guarda como <span style="color:#ce2c31">; otros editores pierden el estilo, el texto se queda
 
 ## Archivos
 
@@ -566,6 +582,8 @@ Os blocos selecionados arrastam em grupo. Subir e descer só vale para uma sequ�
 - Em linha **negrito**, *itálico*, \`código\`, ==destacado==, ~~riscado~~
 - Avisos: digite [!info] e um espaço no início da linha — info / warning / danger / success
 - Tabelas: digite | a | b | e pressione Enter, ou Ctrl+Shift+T
+- Alinhamento: termine um parágrafo ou título com {.center} / {.right}, ou clique com o botão direito → Alinhar; nas imagens fica no alt, ex. ![](img|300|center)
+- Cor e tamanho: selecione o texto e clique com o botão direito → Cor / Tamanho. Fica salvo como <span style="color:#ce2c31"> — outros editores perdem o estilo, o texto permanece
 
 ## Arquivos
 

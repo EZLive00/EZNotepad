@@ -12,7 +12,7 @@
 //      在下次编辑时会被抹平成纯文本（** 丢了）。
 // ============================================================
 
-import { resolveDocImg, headingSlugs, CALLOUT_TYPES, RE_CALLOUT, normalizeCallout, splitImgAlt, splitCodeSpans, codeSpanMd } from './markdown.js';
+import { resolveDocImg, headingSlugs, CALLOUT_TYPES, RE_CALLOUT, normalizeCallout, splitImgAlt, splitCodeSpans, codeSpanMd, splitBlockAlign, sanitizeSpanStyle, wrapInlineSpans, withDarkVariant } from './markdown.js';
 import { splitFrontmatter } from './frontmatter.js';
 import { tt } from './i18n.js';
 import { codeText, refreshCode } from './codehilite.js';
@@ -90,16 +90,27 @@ export function inlineHtml(src) {
   t = t.replace(/\$(?=[^\s$])[^$\n]*?[^\s$]\$/g, (m) => { maths.push(m); return `\u0002${maths.length - 1}\u0002`; });
 
   t = escapeHtml(t);
+  /* 行内颜色 / 字号：白名单在 markdown.js 里，和预览共用同一份清洗逻辑，
+     两条路径不会一个认一个不认（那会变成「预览看得到、编辑区看不到」） */
+  t = wrapInlineSpans(t);
   t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g,
     (_, alt, s) => {
       /* t 已经过 escapeHtml，这里抽出的是转义态：拆 alt、算路径、写属性都得用原文 */
       const shown = resolveDocImg(unescapeHtml(s), docDir);
-      /* 尺寸写在 alt 里（`![说明|300](a.png)`），渲染成 width / height，
-         所见即所得里立刻就能看到缩过的样子 */
-      const { text, width, height } = splitImgAlt(unescapeHtml(alt));
+      /* 尺寸与对齐都写在 alt 里（`![说明|300|center](a.png)`），渲染成 width /
+         height / 样式，所见即所得里立刻就能看到缩过、挪过的样子 */
+      const { text, width, height, align } = splitImgAlt(unescapeHtml(alt));
       const dim = (width ? ` width="${width}"` : '') + (height ? ` height="${height}"` : '');
+      /* data-align 是「文件里写了 |center」这件事的**唯一**载体：显示靠 style，
+         存盘读 data-align。⛔ 别改成从 style 反推 —— 那是渲染细节，
+         样式改一次（比如换成正负外边距）往返就全丢。 */
+      const al = align
+        ? ` data-align="${align}" style="${align === 'center'
+          ? 'display:block;margin-left:auto;margin-right:auto'
+          : 'display:block;margin-left:auto;margin-right:0'}"`
+        : '';
       /* draggable=否：浏览器默认的图片拖拽会和右下角改宽抢同一串指针事件 */
-      return `<img class="w-img" draggable="false" src="${escapeAttr(shown)}" data-src="${escapeAttr(unescapeHtml(s))}" alt="${escapeAttr(text)}"${dim}>`;
+      return `<img class="w-img" draggable="false" src="${escapeAttr(shown)}" data-src="${escapeAttr(unescapeHtml(s))}" alt="${escapeAttr(text)}"${dim}${al}>`;
     });
   t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,
     (_, txt, href) => `<a href="${escapeAttr(unescapeHtml(href))}">${txt}</a>`);
@@ -188,12 +199,13 @@ export function inlineToMd(node, brText = '') {
     // 不能用 src —— 那是展开成 asset:// 之后的显示用地址，存进去就搬不动了
     if (tag === 'IMG') {
       /* 尺寸存回 alt 后缀，和 mdToHtml 里的拆解规则对称：
-         width 有值就写 `|宽`，宽高都有就写 `|宽x高` */
+         width 有值就写 `|宽`，宽高都有就写 `|宽x高`，对齐再跟在最后 `|center` */
       const w = parseInt(n.getAttribute('width') || '', 10) || 0;
       const h = parseInt(n.getAttribute('height') || '', 10) || 0;
       const alt = n.getAttribute('alt') || '';
       const dim = w && h ? `${w}x${h}` : (w ? String(w) : (h ? `x${h}` : ''));
-      const suffix = dim ? `|${dim}` : '';
+      const al = n.getAttribute('data-align') || '';
+      const suffix = (dim ? `|${dim}` : '') + (al ? `|${al}` : '');
       s += `![${alt}${suffix}](${n.getAttribute('data-src') || n.getAttribute('src') || ''})`;
       continue;
     }
@@ -211,6 +223,13 @@ export function inlineToMd(node, brText = '') {
         break;
       }
       case 'A': s += inner ? `[${inner}](${n.getAttribute('href') || ''})` : ''; break;
+      /* 行内颜色 / 字号：清洗一遍再写回，理由与渲染端相同 —— 编辑器里
+         可能停留着粘贴进来的、带别样样式的 span，存盘时只留白名单内的东西 */
+      case 'SPAN': {
+        const st = sanitizeSpanStyle(n.getAttribute('style') || '');
+        s += st ? `<span style="${st}">${inner}</span>` : inner;
+        break;
+      }
       default: s += inner;
     }
   }
@@ -236,16 +255,31 @@ function mkText(text, cls) {
   return s;
 }
 
-export function mkPara(text = '') {
+export function mkPara(text = '', align = '') {
   const b = blockEl('p', 'w-p');
+  /* align 存 data-align 而不是内联 style：样式由 CSS 按主题给，
+     DOM 上的数据与文件里的 `{.center}` 一一对应，序列化只读这一个来源 */
+  if (align) b.dataset.align = align;
   b.appendChild(mkText(text));
   return b;
 }
 
-export function mkHeading(level, text = '') {
+export function mkHeading(level, text = '', align = '') {
   const b = blockEl('h' + level, 'w-h');
+  if (align) b.dataset.align = align;
   b.appendChild(mkText(text));
   return b;
+}
+
+/**
+ * 哪些块有「对齐」这个概念。
+ * 只有段落和标题有 —— 列表 / 引用 / 表格的对齐另有归属（列表是标记列、
+ * 表格是每列），在这里硬塞一个 align 会让序列化的前缀和标记打架。
+ * 菜单用它决定「对齐」那一行摆不摆，rawBlock 用它决定写不写 `{.center}`。
+ */
+export function canAlignBlock(el) {
+  const t = (el && el.dataset && el.dataset.type) || 'p';
+  return t === 'p' || /^h[1-6]$/.test(t);
 }
 
 /**
@@ -615,11 +649,14 @@ export function parseMarkdown(md) {
     const h = line.match(RE_HEADING);
     if (h) {
       levelOf.reset();
+      /* 块尾 `{.center}` 先摘掉再建块：它是块的属性，不是标题文字的一部分
+         （留着的话大纲、锚点、目录里都会带着这串东西） */
+      const ba = splitBlockAlign(h[2]);
       /* 空标题（`## ` 后面什么都没有）在**解析**阶段就造段落。这是空标题唯一的
          降级入口 —— 击键路径不许降（删光标题文字类型要保住，见 normalize 与
          handleBackspace）。原先是载入后全量 normalize 统一扫一遍，跳过全量扫描
          后这职责挪到 parse：构造出的 DOM 必须是规范的，才敢跳过扫描。 */
-      frag.appendChild(h[2].trim() === '' ? mkPara('') : mkHeading(h[1].length, h[2]));
+      frag.appendChild(ba.text.trim() === '' ? mkPara('', ba.align) : mkHeading(h[1].length, ba.text, ba.align));
       i++;
       continue;
     }
@@ -699,7 +736,8 @@ export function parseMarkdown(md) {
 
     // 普通段落
     levelOf.reset();
-    frag.appendChild(mkPara(line.replace(/\s+$/, '')));
+    const baP = splitBlockAlign(line.replace(/\s+$/, ''));
+    frag.appendChild(mkPara(baP.text, baP.align));
     i++;
   }
 
@@ -804,9 +842,12 @@ function rawBlock(el) {
 
   const t = el.querySelector('.w-text') || el;
   const text = inlineToMd(t);
+  /* 块级对齐写成行尾属性：只有段落和标题吃得到（列表 / 引用 / 表格各有自己的
+     结构，对齐在那里没有对应物，硬塞会让序列化的前缀和标记打架） */
+  const alignSfx = el.dataset.align ? ` {.${el.dataset.align}}` : '';
 
   if (/^h[1-6]$/.test(type)) {
-    return { type, lines: ['#'.repeat(+type[1]) + ' ' + text] };
+    return { type, lines: ['#'.repeat(+type[1]) + ' ' + text + alignSfx] };
   }
   if (type === 'li') {
     // 标记与缩进列宽依赖前文（cols），组装时再拼
@@ -825,7 +866,7 @@ function rawBlock(el) {
     }
     return { type, lines: [prefix + text], bqStart: !!el.dataset.bqStart };
   }
-  return { type, lines: [text] };
+  return { type, lines: [text + alignSfx] };
 }
 
 /**
@@ -850,7 +891,7 @@ function blockSig(el) {
   let s = (ds.type || '') + '|' + (ds.indent || '') + '|' + (ds.num || '') + '|'
     + (ds.list || '') + '|' + (ds.checked || '') + '|' + (ds.start || '') + '|'
     + (ds.lang || '') + '|' + (ds.callout || '') + '|' + (ds.calloutTitle || '') + '|'
-    + (ds.bqStart || '') + '|' + (ds.mathInline || '');
+    + (ds.bqStart || '') + '|' + (ds.mathInline || '') + '|' + (ds.align || '');
   if (ds.type === 'table') {
     const table = el.querySelector('table');
     s += '|al' + (table ? table.dataset.aligns || '' : '');
@@ -874,9 +915,14 @@ function blockSig(el) {
       struct += '\u0002' + c.tagName;
       if (c.tagName === 'IMG') {
         struct += '#' + (c.getAttribute('data-src') || '') + '#' + (c.getAttribute('alt') || '')
-          + '@' + (c.getAttribute('width') || '') + 'x' + (c.getAttribute('height') || '');
+          + '@' + (c.getAttribute('width') || '') + 'x' + (c.getAttribute('height') || '')
+          + '!' + (c.getAttribute('data-align') || '');
       } else if (c.tagName === 'A') {
         struct += '#' + (c.getAttribute('href') || '');
+      } else if (c.tagName === 'SPAN') {
+        /* 颜色 / 字号变了而文字没变，也必须能区分 —— 否则点了色板，
+           DOM 变了、签名没变，存盘还是旧的那份（1.2.18 撞过的那个坑） */
+        struct += '#' + (c.getAttribute('style') || '');
       }
       walk(c);
       struct += '\u0003';
@@ -2408,7 +2454,11 @@ export class WysiwygEditor {
         const t = this.records[i].type;
         if (/^h[1-6]$/.test(t)) {
           idx.push(i);
-          texts.push((this.records[i].md || '').replace(/^#{1,6}\s*/, '').replace(/\s*#+\s*$/, ''));
+          /* 块尾的对齐属性不是标题文字，算锚点前必须摘掉 —— 否则带对齐的
+             标题在这里算出的 slug 会多一段，点目录跳不过去 */
+          texts.push(splitBlockAlign(
+            (this.records[i].md || '').replace(/^#{1,6}\s*/, '').replace(/\s*#+\s*$/, '')
+          ).text);
         }
       }
       const k = headingSlugs(texts).indexOf(String(slug));
@@ -5583,8 +5633,197 @@ export class WysiwygEditor {
     this.flush();
   }
 
-  addCol(before = false) {
-    const info = this.tableInfo();
+  /* ---------------- 块级对齐 / 行内颜色与字号 ---------------- */
+
+  /**
+   * 设置块级对齐（'' / left / center / right）。返回实际生效的块数。
+   * 块多选时整组一起改；不支持对齐的块（列表 / 引用 / 表格）直接跳过 ——
+   * 菜单里那一行本来就不该摆出来，这里再兜一道，免得快捷键绕过菜单改坏结构。
+   */
+  setBlockAlign(align) {
+    const list = (this.blockSelSet && this.blockSelSet.size)
+      ? [...this.blockSelSet]
+      : [this.currentBlock()].filter(Boolean);
+    let n = 0;
+    for (const b of list) {
+      if (!canAlignBlock(b)) continue;
+      if (align) b.dataset.align = align; else delete b.dataset.align;
+      n++;
+    }
+    if (!n) return 0;
+    /* 一次操作 = 一步撤销：不和前面的打字合并 */
+    this.hCoalesce = false;
+    this.flush();
+    return n;
+  }
+
+  /** 当前块的对齐；不支持对齐的块返回 null（菜单据此决定摆不摆那一行） */
+  currentAlign() {
+    const b = this.currentBlock();
+    if (!b || !canAlignBlock(b)) return null;
+    return b.dataset.align || '';
+  }
+
+  /** 光标处 / 选中的图片；没有就返回 null（右键菜单据此决定摆不摆「图片」组） */
+  currentImage() {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    /* 图片被点中时选区有三种形态：光标停在父节点且 offset 指向图片、
+       光标停在图片内、起点落在图片本身。三种都认 */
+    const at = (n, off) => {
+      if (!n) return null;
+      if (n.nodeType !== 1) return null;
+      if (n.tagName === 'IMG') return n;
+      const k = n.childNodes[off];
+      return k && k.tagName === 'IMG' ? k : null;
+    };
+    const hit = at(range.startContainer, range.startOffset) || at(range.endContainer, range.endOffset);
+    if (hit && this.root.contains(hit)) return hit;
+    const el = range.startContainer.nodeType === 1
+      ? range.startContainer : range.startContainer.parentElement;
+    const img = el && el.closest ? el.closest('img') : null;
+    return img && this.root.contains(img) ? img : null;
+  }
+
+  currentImageAlign() {
+    const img = this.currentImage();
+    return img ? (img.dataset.align || '') : null;
+  }
+
+  /**
+   * 图片对齐。落点是 alt 后缀（`![图|300|center](a.png)`）—— 这套语法
+   * 在别的编辑器里**一点残渣都不留**：alt 只在图片加载失败时才显示。
+   * 所以图片用后缀、标题段落用 `{.center}`，两个语法各管一摊，不互相冒充。
+   */
+  setImageAlign(align) {
+    const img = this.currentImage();
+    if (!img) return false;
+    if (align) {
+      img.dataset.align = align;
+      /* 居中 / 右对齐靠自动外边距，不靠 text-align：img 是行内替换元素，
+         父级 text-align 只在它独占一行时才碰巧有效 */
+      img.style.display = 'block';
+      img.style.marginLeft = align === 'right' || align === 'center' ? 'auto' : '0';
+      img.style.marginRight = align === 'center' ? 'auto' : '0';
+    } else {
+      /* 默认 = 回到普通的行内图片，样式一概不留 */
+      delete img.dataset.align;
+      img.style.display = '';
+      img.style.marginLeft = '';
+      img.style.marginRight = '';
+    }
+    this.hCoalesce = false;
+    this.flush();
+    return true;
+  }
+
+  /** 选区所在颜色 / 字号，给药丸点亮用 */
+  currentSpanStyle() {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return { color: '', size: 0 };
+    const n = sel.getRangeAt(0).startContainer;
+    const el = n && (n.nodeType === 1 ? n : n.parentElement);
+    const sp = el && el.closest ? el.closest('span[style]') : null;
+    if (!sp || !this.root.contains(sp)) return { color: '', size: 0 };
+    const st = sanitizeSpanStyle(sp.getAttribute('style') || '');
+    const c = /(?:^|;)color:([^;]+)/i.exec(st);
+    const f = /(?:^|;)font-size:(\d+(?:\.\d)?)px/i.exec(st);
+    return { color: c ? c[1] : '', size: f ? Number(f[1]) : 0 };
+  }
+
+  /**
+   * 给选中的文字套颜色 / 字号。
+   * patch = { color?: string, size?: number }，传空串 / 0 表示去掉这一项。
+   *
+   * 两条路径：
+   *   · 选区完整落在同一个 span 里 → **原地改它的 style**。不拆不重包，
+   *     否则每点一次颜色就多一层嵌套，第三次点同一个色会得到三层 span。
+   *   · 其余情况 → 把选区取出来、清掉内层的同族声明、重新包一层。
+   *     清内层是必须的：不清的话外层的 `color:A` 会被内层的 `color:B` 盖住，
+   *     用户点了新颜色却发现只有一半字变色。
+   *
+   * 没有选区时不做（返回 false）：颜色和字号是「这段时间的文字」的属性，
+   * 对着一个光标设置它没有可附着的对象，猜一个范围出来只会改错地方。
+   */
+  applySpanStyle(patch) {
+    if (this.currentCell() && !this.selInOneCell()) return false;   // 跨格不套格式
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return false;
+    const range = sel.getRangeAt(0);
+    if (range.collapsed) return false;
+    const host = this.currentCell() || this.currentBlock();
+    if (!host) return false;
+    const elOf = (n) => (n && n.nodeType === 1 ? n : (n ? n.parentElement : null));
+    const from = elOf(range.startContainer);
+    const to = elOf(range.endContainer);
+    if (!from || !to || !host.contains(from) || !host.contains(to)) return false;
+
+    /** 在既有声明上套用 patch，返回清洗后的 style 串（可能为空 = 不该有 span） */
+    const build = (base) => {
+      const keep = new Map();
+      for (const d of sanitizeSpanStyle(base).split(';')) {
+        if (!d) continue;
+        const i = d.indexOf(':');
+        keep.set(d.slice(0, i), d.slice(i + 1));
+      }
+      if ('color' in patch) { if (patch.color) keep.set('color', patch.color); else keep.delete('color'); }
+      if ('size' in patch) { if (patch.size) keep.set('font-size', patch.size + 'px'); else keep.delete('font-size'); }
+      /* 重建完必须补深色版：`--dk` 是 DOM 专用、清洗时被有意丢掉的东西，
+         不补的话「换完颜色深色主题下就不提亮了」（这正是第一版漏掉的） */
+      const st = [...keep].map(([k, v]) => k + ':' + v).join(';');
+      return st ? withDarkVariant(st) : '';
+    };
+
+    const spanOf = (node) => {
+      const el = elOf(node);
+      const s = el && el.closest ? el.closest('span[style]') : null;
+      return s && s !== host && host.contains(s) ? s : null;
+    };
+    const s1 = spanOf(range.startContainer);
+    const s2 = spanOf(range.endContainer);
+
+    if (s1 && s1 === s2) {
+      const st = build(s1.getAttribute('style') || '');
+      if (st) s1.setAttribute('style', st);
+      else {
+        const kids = [...s1.childNodes];
+        s1.replaceWith(...kids);      // 两项都去掉了：壳也拆掉，别留空 span
+      }
+      this.hCoalesce = false;
+      this.flush();
+      return true;
+    }
+
+    const frag = range.extractContents();
+    for (const sp of [...frag.querySelectorAll('span[style]')]) {
+      const st = build(sp.getAttribute('style') || '');
+      if (st) sp.setAttribute('style', st);
+      else sp.replaceWith(...[...sp.childNodes]);
+    }
+    const st = build('');
+    if (!st) {
+      /* patch 的结果是「什么样式都不剩」：只把取出来的内容放回去 */
+      range.insertNode(frag);
+      this.hCoalesce = false;
+      this.flush();
+      return true;
+    }
+    const span = document.createElement('span');
+    span.setAttribute('style', st);
+    span.appendChild(frag);
+    range.insertNode(span);
+    /* 保持选中：用户下一步多半还要点字号或换色 */
+    const r2 = document.createRange();
+    r2.selectNodeContents(span);
+    sel.removeAllRanges();
+    sel.addRange(r2);
+    this.hCoalesce = false;
+    this.flush();
+    return true;
+  }
+
+  addCol(before = false) {    const info = this.tableInfo();
     if (!info) return;
     const { table, colIdx } = info;
     const at = before ? colIdx : colIdx + 1;

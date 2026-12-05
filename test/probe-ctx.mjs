@@ -94,6 +94,7 @@ const menu = () => ev(`(() => {
   return {
     heads: [...m.querySelectorAll('.am-head')].map((h) => h.textContent),
     leads: [...m.querySelectorAll('.ctx-lead')].map((l) => l.textContent),
+    arias: [...m.querySelectorAll('.ctx-pill')].map((p) => p.getAttribute('aria-label')),
     pills: m.querySelectorAll('.ctx-pill').length,
     dangerPills: m.querySelectorAll('.ctx-pill.danger').length,
     items: m.querySelectorAll('.ctx-item').length,
@@ -162,11 +163,20 @@ if (!m) {
 }
 
 ok('分组标题是 文字 / 段落 / 表格', JSON.stringify(m.heads) === JSON.stringify(['文字', '段落', '表格']), JSON.stringify(m.heads));
+/* 单元格里也能改颜色 / 字号（存进 md 仍然是 span，表格序列化走 inlineToMd） */
+ok('表格里也有颜色 / 字号两行（单元格内的行内格式）',
+  m.leads.includes('颜色') && m.leads.includes('字号'), JSON.stringify(m.leads));
+/* 去掉这两行之后，表格组本身还是 插入 / 对齐 / 删除 + 换行 */
+const tblLeads = m.leads.filter((l) => l !== '颜色' && l !== '字号');
 ok('表格组是 插入 / 对齐 / 删除 三行小按钮，末尾跟一行换行开关',
-  JSON.stringify(m.leads) === JSON.stringify(['插入', '对齐', '删除', '换行']), JSON.stringify(m.leads));
+  JSON.stringify(tblLeads) === JSON.stringify(['插入', '对齐', '删除', '换行']), JSON.stringify(m.leads));
 ok('删除行三个按钮带 danger 样式', m.dangerPills === 3, `${m.dangerPills} 个`);
 ok('底部保留 全选 / 查找替换', m.items === 2, `${m.items} 项`);
-ok('菜单位过组织（高度 < 460，不再是竖长条）', m.h < 460, `${Math.round(m.h)}px`);
+/* 高度上限防的是「菜单变成一根竖长条」，原来写死 460。2.2.0 给「文字」组添了
+   颜色 / 字号两行紧凑行（表格里也一样摆），实测 465px —— 那两行是功能本身，不是
+   又塞了东西，所以门槛改成跟视口挂钩：小窗口里仍然不许长到占掉大半个屏幕。 */
+const hCap = Math.min(480, Math.round(m.vh * 0.62));
+ok('菜单位过组织（高度 < 480 且不到视口的 62%）', m.h < hCap, `${Math.round(m.h)}px / 上限 ${hCap}px`);
 
 /* ---------- 2. 位置：四边都要夹在窗口里 ---------- */
 ok('常规位置：菜单完整在窗口内', inside(m),
@@ -199,9 +209,10 @@ await rightClick(cAlign.x, cAlign.y);
 m = await menu();
 ok('当前列的居中对齐被点亮', m && m.onPills >= 1, m ? `${m.onPills} 个点亮` : '-');
 
-/* 点「默认」（取消对齐）—— title 是完整说法「本列取消对齐」，用 aria-label 定位 */
+/* 点「默认」（取消对齐）—— 菜单里还有颜色 / 字号的两颗「默认」，
+   所以按完整说法「本列取消对齐」的 aria-label 定位 */
 const pill = await ev(`(() => {
-  const p = [...document.querySelectorAll('.ctx-menu .ctx-pill')].find((x) => x.getAttribute('aria-label') === '默认');
+  const p = [...document.querySelectorAll('.ctx-menu .ctx-pill')].find((x) => x.getAttribute('aria-label') === '本列取消对齐');
   if (!p) return null;
   const r = p.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -252,8 +263,13 @@ m = await menu();
 /* 正文里会多一行「引用」（普通 / 信息 / 警告 / 危险 / 成功），表格里的三行则一个都不该有 */
 ok('正文右键没有表格组，插入组回来了',
   m && !m.heads.includes('表格') && m.heads.includes('插入')
-    && !m.leads.some((l) => ['插入', '对齐', '删除'].includes(l)),
+    && !m.leads.some((l) => ['插入', '删除'].includes(l)),
   m ? `heads=${JSON.stringify(m.heads)} leads=${JSON.stringify(m.leads)}` : '-');
+/* 两种「对齐」同名不同义：正文是「这一段」，表格里是「本列」。
+   文案靠 aria-label 区分开，读屏与探针都不会点错 */
+ok('正文的对齐是「这一段」，不是表格的「本列」',
+  m && m.arias.includes('这一段居中') && !m.arias.some((a) => /^本列/.test(a || '')),
+  m ? JSON.stringify(m.arias.filter((a) => /对齐|居中/.test(a || ''))) : '-');
 await escClose();
 
 /* ---------- 汇总 ---------- */
