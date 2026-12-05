@@ -75,6 +75,8 @@ const el = {
   wcMax: $('wcMax'),
   wcMaxIcon: $('wcMaxIcon'),
   editWrap: $('editWrap'),
+  quickPreview: $('quickPreview'),
+  previewBack: $('previewBack'),
   propBar: $('propBar'),
   wHandle: $('wHandle'),
   whFold: $('whFold'),
@@ -100,6 +102,9 @@ const el = {
  */
 const plain = new PlainEditor(el.editor, {
   wrap: settings.wrap !== false,
+  /* 悬浮条在编辑面板里让位（不盖正文），且默认关闭 —— 设置页可开 */
+  stickyHost: el.editorPane,
+  sticky: settings.stickyLine === true,
   onChange: () => onEditorInput(),
   onCursor: () => updateCursorPos(),
   onScroll: () => scheduleOutlineSync(),
@@ -1091,6 +1096,13 @@ function setMode(mode, opt = {}) {
     else renderPreview(kind, t.content, currentLang, el.preview, docDir);
   } else dropPreviewDom();
 
+  /* 快捷预览 / 回到源码：编辑与预览各一颗，位置相同（右上角）。
+     只有「这个类型真的有另一种形态」才给 —— 内置手册只读、查看器不是编辑器，
+     都不显示；所见即所得本身就是预览效果，也不必再给一颗。 */
+  const canPeek = !isBuiltin(t) && !t.viewer && allowed.includes('preview');
+  el.quickPreview.classList.toggle('hidden', !(canPeek && showEditor && !showWys));
+  el.previewBack.classList.toggle('hidden', !(canPeek && showPreview));
+
   updateModeMenu(kind, allowed);
   updateOutline();
   refreshStats();
@@ -1183,12 +1195,12 @@ function toggleZen(force) {
 }
 
 /* ---------------- 预览 ---------------- */
-/** 画 SVG 预览。预览面右上角那颗「源码」是回路：从图片点一下就回到可编辑的
- *  源码，不用去记 Ctrl+2 —— VSCode 的图片预览里也是同一个入口。
- *  ⛔ 三处（setMode / schedulePreview / 下面这个函数）必须走同一个入口，
- *  少传一次 onSource 就会出现「重载之后按钮没了」这种只在某条路径上的缺陷。 */
+/** 画 SVG 预览。回到源码的按钮在预览面板层（#previewBack，setMode 管显隐），
+ *  图滚多远都固定在右上角 —— 不再由这个函数画，也就不会出现
+ *  「某条重载路径忘了传回调、按钮凭空消失」那类缺陷。
+ *  ⛔ 三处（setMode / schedulePreview / 下面这个函数）仍必须走同一个渲染入口。 */
 function paintSvgPreview(t, target) {
-  renderSvgPreview(t.content, target, { onSource: () => setMode('edit') });
+  renderSvgPreview(t.content, target);
 }
 
 let previewTimer = 0;
@@ -1952,6 +1964,8 @@ function showSettings() {
           <div class="set-label" data-i18n="布局">布局</div>
           <label class="set-row"><input type="checkbox" id="setOutline" ${settings.outlineVisible ? 'checked' : ''} /> <span data-i18n="显示侧栏">显示侧栏</span></label>
           <label class="set-row"><input type="checkbox" id="setSplit" ${settings.layout === 'split' ? 'checked' : ''} /> <span data-i18n="双栏">双栏</span></label>
+          <label class="set-row"><input type="checkbox" id="setStickyLine" ${settings.stickyLine ? 'checked' : ''} /> <span data-i18n="悬浮显示外层声明">悬浮显示外层声明</span></label>
+          <div class="set-hint" data-i18n="滚进长代码块内部时，在顶部浮一条外层声明。一屏能看完的段落不显示。">滚进长代码块内部时，在顶部浮一条外层声明。一屏能看完的段落不显示。</div>
         </div>
       </section>
 
@@ -2075,6 +2089,11 @@ function showSettings() {
     setLayout(e.target.checked ? 'split' : 'single');
     updateStatus();
   };
+  box.querySelector('#setStickyLine').onchange = (e) => {
+    settings.stickyLine = e.target.checked;
+    saveSettings();
+    plain.setSticky(settings.stickyLine);
+  };
   box.querySelector('#setAutoSave').onchange = (e) => {
     settings.autoSave = e.target.checked;
     saveSettings();
@@ -2105,6 +2124,7 @@ function showSettings() {
     box.querySelectorAll('.set-seg[data-name="theme"] button').forEach((x) => x.classList.toggle('on', x.dataset.v === 'auto'));
     box.querySelector('#setOutline').checked = true;
     box.querySelector('#setSplit').checked = false;
+    box.querySelector('#setStickyLine').checked = DEFAULTS.stickyLine === true;
     box.querySelector('#setAutoSave').checked = true;
     box.querySelector('#setLang').value = settings.lang;
     applyLang();
@@ -5903,6 +5923,10 @@ function bindEvents() {
   on('findReplaceOne', replaceOne);
   on('findReplaceAll', replaceAll);
   on('findClose', closeFind);
+  /* 快捷预览 / 回到源码：与 Ctrl+3 / Ctrl+2 走同一个 setMode，
+     不会出现「按钮和快捷键行为不一致」这种二套逻辑 */
+  on('quickPreview', () => setMode('preview'));
+  on('previewBack', () => setMode('edit'));
   on('findCase', runFind);
   on('findRegex', runFind);
   on('findWord', runFind);

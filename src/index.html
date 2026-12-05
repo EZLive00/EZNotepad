@@ -484,6 +484,13 @@
             <button class="wh-btn" id="whAdd" tabindex="-1" title="在下方插入" data-i18n-title="在下方插入"><svg class="ico" aria-hidden="true"><use href="#i-plus" /></svg></button>
             <button class="wh-btn wh-grip" id="whMenu" tabindex="-1" title="块类型" data-i18n-title="块类型"><svg class="ico" aria-hidden="true"><use href="#i-grip-vertical" /></svg></button>
           </div>
+
+          <!-- 快捷预览：编辑区右上角一颗轻量按钮，进预览（Ctrl+3）。
+               和预览面右上角的「源码」是同一位置的一对（见 .pane-peek），
+               只在该类型支持预览时出现；默认半透明、hover 才完全实起来 -->
+          <button type="button" class="pane-peek hidden" id="quickPreview" title="预览（Ctrl+3）" data-i18n-title="预览（Ctrl+3）">
+            <svg class="ico" aria-hidden="true"><use href="#i-eye" /></svg><span data-i18n="预览">预览</span>
+          </button>
         </div>
 
         <!-- 非文本文件的查看器：图片 / 音视频 / 字体 / 压缩包 / 十六进制。
@@ -494,6 +501,11 @@
       <div class="splitter" id="midSplitter"></div>
 
       <section class="preview-pane" id="previewPane">
+        <!-- 回到源码：与编辑区那颗「预览」成对，位置也一样（右上角）。
+             放在预览面板层而不是滚动容器里 —— 图/正文滚多远它都不动 -->
+        <button type="button" class="pane-peek hidden" id="previewBack" title="回到源码（Ctrl+2）" data-i18n-title="回到源码（Ctrl+2）">
+          <svg class="ico" aria-hidden="true"><use href="#i-code" /></svg><span data-i18n="源码">源码</span>
+        </button>
         <div class="preview-body" id="preview"></div>
       </section>
     </div>

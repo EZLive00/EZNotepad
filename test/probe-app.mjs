@@ -3258,7 +3258,7 @@ try {
     await ev(`window.__snp.newTab('sticky-probe.js', ${JSON.stringify(sl.join('\n'))}, null)`);
     await sleep(500);
     const readSticky = `(() => {
-      const s = document.querySelector('#editor .sn-sticky');
+      const s = document.querySelector('#editorPane .sn-sticky');
       const g = document.querySelector('#editor .cm-gutters');
       if (!s) return JSON.stringify(null);
       const cs = getComputedStyle(s);
@@ -3272,6 +3272,14 @@ try {
         shadow: cs.boxShadow, border: cs.borderBottomWidth, bg: cs.backgroundColor,
       });
     })()`;
+    /* 默认关闭：真机上没在设置里开过就不该出现（这条是用户明确要的默认值） */
+    await ev(`(() => { window.__snp.plain.scrollTop = 900; return 1; })()`);
+    await sleep(400);
+    const offByDefault = JSON.parse(await ev(readSticky));
+    ok('真机：Sticky Line 默认关闭，滚动也不出现',
+      !!offByDefault && !offByDefault.on, JSON.stringify(offByDefault));
+    await ev(`(() => { window.__snp.plain.setSticky(true); return 1; })()`);
+    await sleep(300);
     /* 顶部：起始行都在视野 → 不钉 */
     await ev(`(() => { window.__snp.plain.scrollTop = 0; return 1; })()`);
     await sleep(400);
@@ -3292,9 +3300,22 @@ try {
         && sticky.gutW > 0 && Math.abs(sticky.numW - sticky.gutW) < 2, JSON.stringify(sticky));
     ok('真机：Sticky 有淡影 + 描边的悬浮感',
       !!sticky && sticky.shadow !== 'none' && sticky.border !== '0px', JSON.stringify(sticky));
+    /* 不遮挡：悬浮条是编辑面板里的让位项，编辑器整块在它下面 */
+    const lay = JSON.parse(await ev(`(() => {
+      const s = document.querySelector('#editorPane .sn-sticky');
+      const e = document.getElementById('editor');
+      const r1 = s.getBoundingClientRect(), r2 = e.getBoundingClientRect();
+      const tops = [...e.querySelectorAll('.cm-line')].map((n) => n.getBoundingClientRect().top)
+        .filter((t) => t >= r2.top - 1);
+      return JSON.stringify({ stickyBottom: r1.bottom, editorTop: r2.top,
+        firstLine: tops.length ? Math.min(...tops) : -1 });
+    })()`));
+    ok('真机：Sticky 占位不遮挡（编辑区与可见首行都在它下方）',
+      lay.editorTop >= lay.stickyBottom - 1 && lay.firstLine >= lay.stickyBottom - 1,
+      JSON.stringify(lay));
     /* 点最外层那条 → 跳到 outer 声明，Sticky 自动消失 */
     await ev(`(() => {
-      const row = document.querySelector('#editor .sn-sticky-code > div');
+      const row = document.querySelector('#editorPane .sn-sticky-code > div');
       if (row) row.click();
       return 1;
     })()`);
@@ -3303,7 +3324,7 @@ try {
       const p = window.__snp.plain;
       return JSON.stringify({
         line: p.view.state.doc.lineAt(p.selection.from).text.trim(),
-        on: document.querySelector('#editor .sn-sticky').classList.contains('on'),
+        on: document.querySelector('#editorPane .sn-sticky').classList.contains('on'),
       });
     })()`));
     ok('真机：点击 Sticky 行跳到对应声明、Sticky 自动收起',
@@ -3341,7 +3362,7 @@ try {
         nh: img ? img.naturalHeight : 0,
         edHidden: document.getElementById('editorPane').classList.contains('hidden'),
         pvHidden: document.getElementById('previewPane').classList.contains('hidden'),
-        back: !!box.querySelector('.svg-pv-back'),
+        back: !document.getElementById('previewBack').classList.contains('hidden'),
       });
     })()`));
     ok('真机：切预览渲染成图（Blob 解码出 180 × 90，说明 CSP 放行了 blob:）',
@@ -3350,9 +3371,9 @@ try {
 
     /* 从预览面那颗「源码」按钮回去 —— 这是用户真正会点的路（Ctrl+2 是另一条） */
     await ev(`(() => {
-      const b = document.querySelector('.svg-pv-back');
-      if (b) b.click();
-      return !!b;
+      const b = document.getElementById('previewBack');
+      b.click();
+      return 1;
     })()`);
     await sleep(500);
     const back = JSON.parse(await ev(`(() => {

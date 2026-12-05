@@ -54,10 +54,10 @@ export function releaseSvgPreview(target) {
  * 幂等签名和 preview.js 共用（`__pvText` / `__pvKind`）：切主题、拖分栏、
  * 切标签都会再调一次，同一份内容重造一个 Blob 只会白白闪一下。
  *
- * opts.onSource：预览面右上角的「源码」按钮（VSCode 的图片预览里也有一个
- * 等价入口）。不传就不画 —— 这个模块不认识 setMode，也不想反向依赖 app.js。
+ * 「回到源码」那颗按钮不在这里画：它挂在预览面板右上角（app.js 的 #previewBack），
+ * 图滚多远都固定在原位。这个模块只负责画图本身，不认识 setMode。
  */
-export function renderSvgPreview(text, target, opts = {}) {
+export function renderSvgPreview(text, target) {
   const src = String(text || '');
   if (target.__pvText === src && target.__pvKind === 'svg') return;
 
@@ -78,17 +78,6 @@ export function renderSvgPreview(text, target, opts = {}) {
     return;
   }
 
-  /* 「源码」按钮：只在不传 onSource 时不画。错误态不清 box，所以它一直在 */
-  if (opts.onSource) {
-    const back = document.createElement('button');
-    back.type = 'button';
-    back.className = 'svg-pv-back';
-    back.textContent = tt('源码');
-    back.title = tt('回到源码（Ctrl+2）');
-    back.addEventListener('click', (e) => { e.stopPropagation(); opts.onSource(); });
-    box.appendChild(back);
-  }
-
   const img = new Image();
   img.className = 'svg-pv-img';
   img.alt = '';
@@ -107,7 +96,7 @@ export function renderSvgPreview(text, target, opts = {}) {
   });
   img.addEventListener('error', () => {
     if (target.__pvUrl !== url) return;
-    /* 只换图片，别清 box —— 「源码」按钮得留着，出错时正是最需要回源码的时候 */
+    /* 只换图片、别清 box：尺寸标签之类的还在，清理交给下一次渲染 */
     img.remove();
     box.appendChild(notice(
       tt('这张图渲染不了'),

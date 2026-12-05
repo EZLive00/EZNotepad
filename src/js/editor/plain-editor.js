@@ -62,28 +62,32 @@ function foldMarkerDOM(open) {
 }
 
 /* ---------------- Sticky Line：IDEA 式祖先链 ----------------
-   对齐 JetBrains IDEA 2024.1 起的 Sticky Lines（默认开启）交互：
-     · 滚动时自动把当前所在作用域的**祖先声明**钉在顶部 —— 纯滚动触发，
-       不是点击激活，也没有「块要超过一屏」的硬阈值。
-     · 某层起始行还在视野里就不钉它，滚到看不见了才钉。短块的开头一直
-       看得见，自然永远不会出 Sticky —— 这正是「只在找完整段时才需要」。
-     · 点某条 sticky 行 = 跳到那个声明（IDEA 的 click to navigate），
-       不是把 Sticky 打开/关掉的开关。
-   实现要点：
-     · 用 CM6 的 foldable() 逐行往上收集折叠区间，得到整条祖先链；它认识
-       字符串、注释里的假括号，没有折叠信息的纯文本本来就不该有 Sticky。
-     · 悬浮条横跨行号栏与正文，左边画真实行号、右边画各层起始行；出现时
-       同步给 .cm-content 加内边距并补 scrollTop，正文视觉位置不动。
-     · ⚠️ 判据只用单一几何量 docY = scrollTop - 实时 paddingTop，与悬浮条
-       自身状态解耦，否则 show/hide 改 padding + scrollTop 会形成反馈震荡。 */
+   对齐 IDEA 2024.1 起 Sticky Lines 的**结果**（滚动时把祖先声明钉在顶部），
+   但把两个曾经让用户觉得「不好用」的实现换掉了：
+
+     · 它挂在编辑器面板的**纵向流**里（`stickyHost`），不是浮在正文上方的
+       绝对定位层。出现时它自己占 h，编辑器被往下挤，正文从悬浮条下方开始
+       —— 往下滚到某段内部时，顶部那几行永远不会被盖住。
+       （上一版用「padding-top + scrollTop 等量补偿」：视觉位置不动，等于
+       悬浮条正压在当前第一行上，用户的原话就是「挡住滚动到顶部的内容」。）
+     · 判据只用 `scrollTop - 实时 paddingTop + 1`，与悬浮条自身状态彻底解耦；
+       show/hide 不再碰 padding 与 scrollTop，反馈震荡这一整类问题消失。
+     · 短块不钉：行数 < STICKY_MIN_LINES，或像素高度不到视口的
+       STICKY_MIN_VIEW_RATIO 都不显示。「目的是找到完整的段」—— 一屏就能
+       看完的段不需要便签，这正是用户两次提的那条口径。
+     · 某层起始行还在视野里就不钉；点某条 = 跳到那个声明（IDEA 的导航）。
+     · 默认关闭（settings.stickyLine），设置页可开。关掉时连滚动回调都不算。 */
 const STICKY_MAX_BACK = 400;
-const STICKY_MAX_ROWS = 5;     // IDEA 默认最多 5 条
+const STICKY_MAX_ROWS = 5;         // 再多会把正文挤没
 const STICKY_MAX_CHARS = 160;
+const STICKY_MIN_LINES = 10;       // 少于此行数的块不钉
+const STICKY_MIN_VIEW_RATIO = 0.8; // 且至少要占到视口八成高（一屏看完的不钉）
 
 class StickyLine {
-  constructor(view) {
+  constructor(view, host) {
     this.view = view;
-    this.height = 0;
+    this.host = host || view.dom.parentElement || view.dom;
+    this.enabled = false;
     this.raf = 0;
 
     this.el = document.createElement('div');
@@ -93,13 +97,22 @@ class StickyLine {
     this.codeCol = document.createElement('div');
     this.codeCol.className = 'sn-sticky-code';
     this.el.append(this.numCol, this.codeCol);
-    view.dom.appendChild(this.el);
+    /* 插在面板最前面、编辑流之前：它是纵向 flex 项，出现时正文自然让位 */
+    this.host.insertBefore(this.el, this.host.firstChild);
 
-    this.onScroll = () => this.schedule();
+    this.onScroll = () => { if (this.enabled) this.schedule(); };
     view.scrollDOM.addEventListener('scroll', this.onScroll, { passive: true });
     /* 点某条 sticky 行跳到对应声明 —— 和 IDEA 一样是导航，不是开关 */
     this.onClick = (e) => this.jumpTo(e);
     this.el.addEventListener('click', this.onClick);
+  }
+
+  /** 设置页的开关。关掉时立刻收起，之后的滚动重算一律跳过 */
+  setEnabled(on) {
+    on = !!on;
+    if (on === this.enabled) return;
+    this.enabled = on;
+    if (on) this.schedule(); else this.hide();
   }
 
   /** 点击 sticky 行 → 滚动并把光标放到那条声明的起始位置 */
@@ -118,21 +131,21 @@ class StickyLine {
   }
 
   schedule() {
-    if (this.raf) return;
-    this.raf = requestAnimationFrame(() => { this.raf = 0; this.refresh(); });
+    if (!this.enabled || this.raf) return;
+    this.raf = requestAnimationFrame(() => {
+      this.raf = 0;
+      if (this.enabled) this.refresh();
+    });
   }
 
   refresh() {
+    if (!this.enabled) { this.hide(); return; }
     const view = this.view;
     const st = view.state;
     const sc = view.scrollDOM;
-    /* ⚠️ 判据必须与悬浮条自身状态解耦，否则会在折叠区间边界无限翻转：
-         show/hide 时同时改 .cm-content 的 paddingTop 与 scrollTop（等量抵消，
-         正文视觉位置不变），若判据掺入 this.height、或走 view.documentTop
-         （它用 CM6 内部缓存的 padding，要等下一帧 requestMeasure 才同步），
-         就会出现 show→判成出区间→hide→判成在区间→show，悬浮条和行号栏一起闪。
-         用实时 computed paddingTop：scrollTop - paddingTop 在 show/hide 前后
-         恒定，判据只由真实滚动位置决定。 */
+    /* 判据只用单一的几何量：当前视口第一行对应的文档位置。
+       paddingTop 是正文自己的上边距，悬浮条从不改它 —— 因此这个值与
+       悬浮条是显示还是收起完全无关，不存在 show→判成出区间→hide→… 的翻转。 */
     const pad = parseFloat(getComputedStyle(view.contentDOM).paddingTop) || 0;
     const docY = Math.max(0, sc.scrollTop - pad + 1);
     const top = view.lineBlockAtHeight(docY).from;
@@ -145,14 +158,16 @@ class StickyLine {
     let line = view.lineBlockAt(top);
     for (let i = 0; i < STICKY_MAX_BACK; i++) {
       const r = foldable(st, line.from, line.to);
-      /* r.from == from 时，foldable 给的是从这一行开始的折叠区间；
-         要罩住 top 才会钉。去重按 from，最内层先拿到。 */
       if (r && r.from <= top && r.to > top && !chain.some((x) => x.from === r.from)) {
         const startBlock = view.lineBlockAt(r.from);
         const startText = st.doc.lineAt(r.from).text;
-        /* 起始行还看得见 → 这段开头就在眼前，不用钉；
-           没有括号的折叠（Markdown 标题那种）也不钉。 */
-        if (startBlock.bottom < docY && /[([{]/.test(startText)) {
+        /* 长够的块才值得钉：行数下限 + 视口占比下限。
+           折叠后像素高度会缩，缩到不够高自然不钉 —— 也正确。 */
+        const lines = st.doc.lineAt(r.to).number - st.doc.lineAt(r.from).number + 1;
+        const spanPx = view.lineBlockAt(r.to).bottom - startBlock.top;
+        if (startBlock.bottom < docY && /[([{]/.test(startText)
+            && lines >= STICKY_MIN_LINES
+            && spanPx >= sc.clientHeight * STICKY_MIN_VIEW_RATIO) {
           chain.push(r);
           if (chain.length >= STICKY_MAX_ROWS) break;
         }
@@ -189,33 +204,14 @@ class StickyLine {
       this.el.style.setProperty('--sn-sticky-gutter-w', `${gut.getBoundingClientRect().width}px`);
     }
     this.el.classList.add('on');
-    const h = this.el.offsetHeight;
-    if (h !== this.height) {
-      view.dom.style.setProperty('--sn-sticky-h', `${h}px`);
-      view.dom.classList.add('cm-hasSticky');
-      /* 内边距涨了 (h - 旧高度)，scrollTop 跟着涨同样多，正文才不会跳 */
-      sc.scrollTop += h - this.height;
-      this.height = h;
-      view.requestMeasure();
-    } else {
-      view.dom.classList.add('cm-hasSticky');
-    }
   }
 
   hide() {
-    if (!this.height && !this.el.classList.contains('on')) return;
-    const view = this.view;
-    /* 清掉上一帧的行，避免隐藏后 DOM 里还留着旧内容 */
+    if (!this.el.classList.contains('on')) return;
+    /* 清掉上一帧的行，避免收起后 DOM 里还留着旧内容 */
     this.numCol.replaceChildren();
     this.codeCol.replaceChildren();
     this.el.classList.remove('on');
-    view.dom.classList.remove('cm-hasSticky');
-    view.dom.style.removeProperty('--sn-sticky-h');
-    if (this.height) {
-      view.scrollDOM.scrollTop -= this.height;
-      this.height = 0;
-      view.requestMeasure();
-    }
   }
 
   destroy() {
@@ -391,6 +387,8 @@ export class PlainEditor {
    *   readOnly   是否只读
    *   onChange   () => void          文档内容变了（不区分来源，载入时不触发）
    *   onCursor   () => void          光标或选区变了
+   *   stickyHost 在哪个容器里给 Sticky Line 让位（缺省 = host 的父级）
+   *   sticky     是否启用 Sticky Line（默认关闭，设置页可开）
    */
   constructor(host, opts = {}) {
     this.host = host;
@@ -414,7 +412,9 @@ export class PlainEditor {
     this.view = new EditorView({ state, parent: host });
     /* 滚动回调：大纲要跟着滚（谁滚谁负责通知，外部不必知道滚动容器是谁） */
     this.view.scrollDOM.addEventListener('scroll', () => this.opts.onScroll?.(), { passive: true });
-    this.sticky = new StickyLine(this.view);
+    /* Sticky Line 挂在编辑器面板的纵向流里（不是盖在正文上），默认关闭 */
+    this.sticky = new StickyLine(this.view, opts.stickyHost);
+    this.sticky.setEnabled(opts.sticky === true);
   }
 
   /* ---------------- 内部 ---------------- */
@@ -696,6 +696,9 @@ export class PlainEditor {
     this.readOnly = v;
     this.view.dispatch({ effects: this.readOnlyComp.reconfigure(this._roExt(v)) });
   }
+
+  /** Sticky Line 开关（设置页那一项）。关闭时立刻收起、不占位 */
+  setSticky(on) { this.sticky.setEnabled(on); }
 
   /** 自动换行开关。横向滚动的状态由 CM6 自己管：关掉之后 scrollDOM 会
       出现横向滚动条，`lineWrapping` 一加回来宽度立刻回收。 */

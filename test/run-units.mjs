@@ -395,21 +395,20 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
     && !plain.includes('this.target =')
     && plain.includes("addEventListener('scroll', this.onScroll")
     && plain.includes('const chain = []'));
-  ok('Sticky 收整条祖先链，起始行滚出视野才钉（无长度阈值）',
+  ok('Sticky 收整条祖先链，起始行滚出视野才钉，短块不钉',
     plain.includes('chain.push(r)')
     && plain.includes('startBlock.bottom < docY')
     && plain.includes('chain.sort((a, b) => a.from - b.from)')
     && !plain.includes('STICKY_TAIL_LINES')
-    && !plain.includes('sc.clientHeight'));
+    && plain.includes('lines >= STICKY_MIN_LINES'));
   ok('Sticky 行可点击跳转（IDEA 的 click to navigate）',
     plain.includes('jumpTo(e)')
     && plain.includes('closest(\'[data-sn-pos]\')')
     && plain.includes('EditorView.scrollIntoView(pos, { y: \'start\' })')
     && css.includes('cursor: pointer'));
-  ok('Sticky 悬浮感走浮层规范：淡影 + 描边 + 底部圆角，纸面实底',
+  ok('Sticky 悬浮感：淡影 + 底边描边 + 纸面实底（通栏，不再做浮窗圆角）',
     css.includes('box-shadow: var(--shadow-float)')
-    && css.includes('border: var(--bw) solid var(--line-strong)')
-    && css.includes('border-radius: 0 0 var(--r-1) var(--r-1)')
+    && css.includes('border-bottom: var(--bw) solid var(--line-strong)')
     && css.includes('background: var(--bg-panel)'));
   ok('换文档重算 Sticky（祖先链偏移已失效）',
     plain.includes('this.sticky.schedule();')
@@ -417,10 +416,11 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
   ok('Sticky Line 悬浮条涵盖行号栏并显示真实行号',
     css.includes('.sn-sticky-nums') && css.includes('--sn-sticky-gutter-w')
       && plain.includes('num.textContent = String(lineNo)')
-      && theme.includes('&.cm-hasSticky .cm-content'));
-  ok('Sticky Line 出现 / 消失时给正文让位并补偿 scrollTop',
-    plain.includes('sc.scrollTop += h - this.height')
-      && plain.includes('view.scrollDOM.scrollTop -= this.height'));
+      && plain.includes('--sn-sticky-gutter-w'));
+  ok('Sticky 用面板让位而不是补偿 scrollTop（补偿 = 便签压住第一行）',
+    plain.includes('this.host.insertBefore(this.el, this.host.firstChild)')
+      && !plain.includes('sc.scrollTop += h')
+      && !plain.includes('scrollDOM.scrollTop -= this.height'));
   ok('Sticky 判据用实时 padding 解耦悬浮条状态，不掺 this.height / documentTop',
     plain.includes('getComputedStyle(view.contentDOM).paddingTop')
       && plain.includes('sc.scrollTop - pad + 1')
@@ -1075,9 +1075,50 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
   ok('SVG 预览的两个重画入口都走 paintSvgPreview',
     app.includes('if (svgPreview) paintSvgPreview(t, el.preview);')
       && app.includes('if (isSvgName(t.name)) paintSvgPreview(t, el.preview);')
-      && /function paintSvgPreview\(t, target\)[\s\S]{0,160}?onSource/.test(app));
+      && app.includes('function paintSvgPreview(t, target)')
+      /* 「回到源码」不再由 svgpreview 画回调，而是预览面板层的 #previewBack */
+      && !svgSrc.includes('svg-pv-back')
+      && app.includes("on('previewBack', () => setMode('edit'))"));
   ok('SVG 预览用 Blob 现造（改了没保存也能看，离线可测），不是 asset 读盘',
     svgSrc.includes("new Blob([src], { type: 'image/svg+xml' })"));
+  /* ---------- Sticky Line：默认关闭 + 让位式 + 短块不钉 ----------
+     2026-12-05 用户口径：① 一屏能看完的块不显示；② 不许盖住顶部正文；
+     ③ 设置里默认关闭。三者都写成了源码不变量 —— 任何一条被"顺手优化"掉，
+     都会退回用户当初抱怨的那个界面。 */
+  const editorSrc = fs.readFileSync(new URL('../src/js/editor/plain-editor.js', import.meta.url), 'utf8');
+  const stateSrc = fs.readFileSync(new URL('../src/js/state.js', import.meta.url), 'utf8');
+  const cssSrc = fs.readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const themeSrc = fs.readFileSync(new URL('../src/js/editor/theme.js', import.meta.url), 'utf8');
+  const stickyCss = cssSrc.slice(cssSrc.indexOf('.sn-sticky {'), cssSrc.indexOf('.sn-sticky.on'));
+  ok('Sticky Line 默认关闭（DEFAULTS.stickyLine = false）',
+    /stickyLine:\s*false/.test(stateSrc));
+  ok('Sticky 是面板里的纵向让位项，不是覆盖在正文上的浮层',
+    stickyCss.includes('flex: none') && !stickyCss.includes('position: absolute')
+      && editorSrc.includes('this.host.insertBefore(this.el, this.host.firstChild)'));
+  ok('不再用 padding + scrollTop 补偿（那正是"挡住顶部正文"的来源）',
+    !themeSrc.includes('.cm-hasSticky') && !editorSrc.includes('sc.scrollTop +=')
+      && !editorSrc.includes('scrollTop -='));
+  ok('短块不钉：行数下限 + 视口占比下限',
+    editorSrc.includes('const STICKY_MIN_LINES = 10;')
+      && editorSrc.includes('const STICKY_MIN_VIEW_RATIO = 0.8;')
+      && editorSrc.includes('lines >= STICKY_MIN_LINES')
+      && editorSrc.includes('spanPx >= sc.clientHeight * STICKY_MIN_VIEW_RATIO'));
+  ok('设置页有开关，改了立刻生效',
+    app.includes('id="setStickyLine"') && app.includes('plain.setSticky(settings.stickyLine)')
+      && editorSrc.includes('setSticky(on) { this.sticky.setEnabled(on); }'));
+
+  /* ---------- 编辑 ⇄ 预览的右上角快捷按钮 ---------- */
+  const html = fs.readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+  ok('编辑区与预览区各有一颗快捷按钮（同一位置配对）',
+    html.includes('id="quickPreview"') && html.includes('id="previewBack"'));
+  ok('两颗按钮走同一个 setMode（不另起一套逻辑）',
+    app.includes("on('quickPreview', () => setMode('preview'))")
+      && app.includes("on('previewBack', () => setMode('edit'))"));
+  const peekCss = cssSrc.slice(cssSrc.indexOf('.pane-peek {'), cssSrc.indexOf('.pane-peek .ico'));
+  ok('快捷按钮默认半透明、hover 才实起来（清晰但克制）',
+    /opacity:\s*\.6\d/.test(peekCss) && cssSrc.includes('.pane-peek:hover')
+      && /\.pane-peek:hover\s*\{[^}]*opacity:\s*1/s.test(cssSrc));
+
   ok('大纲跟着视图走：只读预览按行号高亮，不去空的预览容器里找标题',
     /const view = viewKindOf\(t\);[\s\S]{0,1500}?plain\.lineAtViewportY/.test(app));
   ok('保存视图状态认只读预览（否则切走再回来跳回顶部）',

@@ -1483,7 +1483,21 @@ try {
     ok('图按可用宽度收着，不撑破预览面',
       pv.w > 0 && pv.w <= pv.boxW, JSON.stringify({ w: pv.w, boxW: pv.boxW }));
     ok('预览面右上角留了「源码」入口（不用去记 Ctrl+2）',
-      await q('.svg-pv-back'), '');
+      await q('#previewBack'), '');
+    const peek = await ev(`(() => {
+      const b = document.getElementById('previewBack');
+      const r = b.getBoundingClientRect();
+      const pane = document.getElementById('previewPane').getBoundingClientRect();
+      const cs = getComputedStyle(b);
+      return { hidden: b.classList.contains('hidden'), op: Number(cs.opacity),
+        right: Math.round(pane.right - r.right), top: Math.round(r.top - pane.top),
+        label: b.textContent.trim(), pos: cs.position };
+    })()`);
+    ok('「源码」按钮固定在预览面右上角（不随正文滚动）',
+      !peek.hidden && peek.right >= 8 && peek.right <= 24 && peek.top >= 4 && peek.top <= 14
+        && peek.pos === 'absolute', JSON.stringify(peek));
+    ok('快捷按钮默认半透明（克制），不是实心按钮',
+      peek.op > 0.3 && peek.op < 0.8, String(peek.op));
 
     /* 预览模式下内容被重载（外部改动 / setContent）：必须还是图。
        走错分支（schedulePreview 直接调 renderPreview）就会变成带行号的只读源码，
@@ -1526,10 +1540,39 @@ try {
       back.mode === 'edit' && !back.edHidden && back.pvHidden
         && !back.isSvg && back.url === null && !back.hasImg, JSON.stringify(back));
 
+    /* 编辑区右上角的「预览」：不记快捷键也能切过去 */
+    const qp = await ev(`(() => {
+      const b = document.getElementById('quickPreview');
+      const r = b.getBoundingClientRect();
+      const wrap = document.getElementById('editWrap').getBoundingClientRect();
+      return { hidden: b.classList.contains('hidden'), label: b.textContent.trim(),
+        right: Math.round(wrap.right - r.right), top: Math.round(r.top - wrap.top),
+        op: Number(getComputedStyle(b).opacity) };
+    })()`);
+    ok('编辑区右上角有「预览」入口，位置与「源码」对称',
+      !qp.hidden && qp.label.includes('预览')
+        && qp.right >= 8 && qp.right <= 24 && qp.top >= 2 && qp.top <= 14,
+      JSON.stringify(qp));
+    ok('「预览」默认半透明，hover 才实起来',
+      qp.op > 0.3 && qp.op < 0.8, String(qp.op));
+    await ev(`document.getElementById('quickPreview').click()`);
+    await sleep(260);
+    const byPeek = await ev(`(() => ({
+      mode: window.__snp.getActiveTab().mode,
+      img: !!document.querySelector('.svg-pv-img'),
+      qpHidden: document.getElementById('quickPreview').classList.contains('hidden'),
+      backHidden: document.getElementById('previewBack').classList.contains('hidden'),
+    }))()`);
+    ok('点「预览」就进预览（图渲染出来，两颗按钮互换）',
+      byPeek.mode === 'preview' && byPeek.img && byPeek.qpHidden && !byPeek.backHidden,
+      JSON.stringify(byPeek));
+    await ev(`document.getElementById('previewBack').click()`);
+    await sleep(220);
+
     /* 从预览面里那颗「源码」按钮回去（用户真正会点的路），不是只调命令 */
     await ev(`window.__snp.commands.modePreview()`);
     await sleep(260);
-    await ev(`document.querySelector('.svg-pv-back').click()`);
+    await ev(`document.getElementById('previewBack').click()`);
     await sleep(220);
     const byBtn = await ev(`(() => ({
       mode: window.__snp.getActiveTab().mode,

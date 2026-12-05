@@ -30,12 +30,11 @@ export const cmTheme = EditorView.theme({
     padding: '14px 0 40vh 0',   // 底部留白：最后一行也能滚到视野中间
     caretColor: 'var(--accent)',
   },
-  /* Sticky Line 出现时把它的高度加到上内边距里：正文往下让位，悬浮条不盖字。
-     JS 同步给 scrollTop 补同样的差值，这几天视觉位置不变。
-     ⚠️ 必须写在 .cm-content 之后，同权重下后写的才赢。 */
-  '&.cm-hasSticky .cm-content': {
-    paddingTop: 'calc(14px + var(--sn-sticky-h, 0px))',
-  },
+  /* ⛔ 这里曾经有一条「悬浮条出现时给 .cm-content 加 paddingTop」的规则：
+     用内边距让位、再用 scrollTop 等量补偿。补偿之后视觉位置不变，
+     等于悬浮条正好压在当前第一行上 —— 正是「挡住滚动到顶部的内容」。
+     现在 Sticky Line 是编辑器面板里的纵向 flex 项，自己占高度，
+     正文不用改 padding，这条规则也就不需要了（连类名一起删干净）。 */
   '.cm-line': { padding: '0 16px 0 4px' },
 
   /* 行号槽：和编辑区同一张纸面（--bg-panel），右对齐、淡色。

@@ -29,6 +29,9 @@ export const DEFAULTS = {
   showWinTitle: true,   // 标题栏中间是否显示文件名
   lastMode: {},
   lastNewExt: 'md',     // 「新建」上次选的扩展名
+  /* 悬浮显示外层声明（IDEA 式 Sticky Line）。默认关闭：它只在滚进长括号块
+     内部时才出现，但会占掉顶部一行到五行，默认不打扰；要用在设置里开。 */
+  stickyLine: false,
   autoSave: true,       // 自动保存（只对已存在于磁盘上的文件生效）
   /* 侧栏「文件」页的根目录，可以有多个（同时处理几摊业务）。
      以前是单个字符串 folder：一个窗口只能盯一个目录，换个目录就把上一棵树的

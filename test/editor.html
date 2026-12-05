@@ -5,22 +5,29 @@
   <title>PlainEditor 回归</title>
   <link rel="stylesheet" href="../src/styles.css">
   <style>
-    /* 测试页只关心编辑区本身，给它一个确定的高度 */
+    /* 测试页只关心编辑区本身，给它一个确定的高度。
+       外面这层 #pane 模拟生产里的 .editor-pane：Sticky Line 是它的
+       纵向 flex 项，出现时把编辑区挤下去（不是盖在正文上）。 */
     html, body { height: 100%; }
-    #editor { height: 460px; border: 1px solid var(--line); }
+    #pane { display: flex; flex-direction: column; height: 460px; }
+    #editor { flex: 1; min-height: 0; border: 1px solid var(--line); }
   </style>
 </head>
 <body data-theme="light">
-  <div id="editor"></div>
+  <div id="pane"><div id="editor"></div></div>
 
   <script type="module">
     import { PlainEditor } from '../src/js/editor/plain-editor.js';
 
     const host = document.getElementById('editor');
+    const pane = document.getElementById('pane');
     let changes = 0;
 
     // 页面里只造一个实例，所有用例共用；每个用例自己 load 干净的文本
-    const plain = new PlainEditor(host, { onChange: () => { changes++; } });
+    const plain = new PlainEditor(host, {
+      stickyHost: pane,
+      onChange: () => { changes++; },
+    });
     window.plain = plain;
 
     const tick = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -124,9 +131,11 @@
         !!ges && ges.display === 'flex' && ges.alignItems === 'center',
         ges && [ges.display, ges.alignItems, ges.justifyContent]));
 
-      /* ---- 2.7 Sticky Line：IDEA 式祖先链（滚动触发 + 点击跳转） ----
-         对齐 IDEA 2024.1 的 Sticky Lines：滚动时钉住祖先声明的起始行，
-         起始行滚出视野才显示；点某条 sticky 行跳到那个声明。 */
+      /* ---- 2.7 Sticky Line：IDEA 式祖先链（默认关闭，设置页可开） ----
+         用户 2026-12-05 的三条口径：
+           ① 短块不钉（目的是找完整的段，一屏能看完的不需要便签）；
+           ② 不许盖住顶部的正文（它必须是让位项，不是覆盖层）；
+           ③ 设置里默认关闭。 */
       const stickyLines = [
         'function outer() {',
         '  function middle() {',
@@ -136,8 +145,15 @@
       stickyLines.push('    }', '  }', '}');
       plain.load(stickyLines.join('\n'), 'js');
       await tick();
-      const sticky = q('.sn-sticky');
+      const sticky = document.querySelector('.sn-sticky');
       const stickySc = plain.view.scrollDOM;
+      plain.scrollTop = 900;
+      await tick(); await tick();
+      R.push(ok('默认关闭：设置里没开就不出现',
+        !sticky.classList.contains('on')));
+
+      plain.setSticky(true);
+      await tick();
       /* 顶部：起始行都看得见 → 不钉 */
       plain.scrollTop = 0;
       await tick(); await tick();
@@ -146,9 +162,10 @@
       /* 滚进最内层：三层祖先链从外到内，带真实行号 */
       plain.scrollTop = 900;
       await tick(); await tick();
-      R.push(ok('滚进嵌套函数内部自动出现 Sticky Line', sticky.classList.contains('on')));
-      const stickyCode = qa('.sn-sticky-code > div').map((e) => e.textContent.trim());
-      const stickyNums = qa('.sn-sticky-nums > div').map((e) => e.textContent.trim());
+      R.push(ok('滚进长嵌套块内部自动出现 Sticky Line', sticky.classList.contains('on')));
+      /* Sticky 挂在 #pane（编辑面板）里，不在 #editor 内 —— 查询要以 pane 为根 */
+      const stickyCode = [...pane.querySelectorAll('.sn-sticky-code > div')].map((e) => e.textContent.trim());
+      const stickyNums = [...pane.querySelectorAll('.sn-sticky-nums > div')].map((e) => e.textContent.trim());
       R.push(ok('Sticky 显示祖先链且从外到内',
         stickyCode.length === 3
         && stickyCode[0].includes('function outer')
@@ -156,21 +173,39 @@
         && stickyCode[2].includes('function inner'), stickyCode));
       R.push(ok('Sticky 每行带真实行号',
         JSON.stringify(stickyNums) === JSON.stringify(['1', '2', '3']), stickyNums));
-      const stickyNumW = q('.sn-sticky-nums')?.getBoundingClientRect().width || 0;
+      const stickyNumW = pane.querySelector('.sn-sticky-nums')?.getBoundingClientRect().width || 0;
       const realGutterW = q('.cm-gutters')?.getBoundingClientRect().width || 0;
       R.push(ok('Sticky 左栏盖住行号栏（两栏等宽）',
         Math.abs(stickyNumW - realGutterW) < 2, { stickyNumW, realGutterW }));
       const stickyCs = sticky ? getComputedStyle(sticky) : null;
-      R.push(eq('Sticky 是不透明纸面底', stickyCs.backgroundColor, panelBg));
+      /* 实底（不透明）才挡得住横向滚过的长行；底色取纸面浅坑一档，
+         与正文差一点，深浅主题下都能看出「这是另一条带子」 */
+      R.push(ok('Sticky 是实底且与正文有层次（浅坑一档）',
+        /^rgb\(/.test(stickyCs.backgroundColor) && stickyCs.backgroundColor !== panelBg,
+        { bg: stickyCs.backgroundColor, panelBg }));
       R.push(ok('Sticky 有淡影 + 描边的悬浮感',
         stickyCs.boxShadow !== 'none' && stickyCs.borderBottomWidth !== '0px',
         { shadow: stickyCs.boxShadow, border: stickyCs.borderBottomWidth }));
-      const stickyH = sticky ? sticky.getBoundingClientRect().height : 0;
-      const contentPt = parseFloat(getComputedStyle(q('.cm-content')).paddingTop);
-      R.push(ok('Sticky 的高度已让位给正文，不盖字',
-        contentPt >= 14 + stickyH - 1, { contentPt, stickyH }));
+
+      /* ② 不遮挡：它是面板里的纵向 flex 项，编辑器整块被推到它下面，
+         滚到顶部的那几行不会被盖住（旧实现在这里用 padding+scrollTop 补偿，
+         补偿后视觉位置不变，便签正好压在第一行上）。 */
+      const stickyBox = sticky.getBoundingClientRect();
+      const hostBox = host.getBoundingClientRect();
+      R.push(ok('Sticky 占位而不是覆盖：编辑器从它下方开始',
+        hostBox.top >= stickyBox.bottom - 1,
+        { stickyBottom: stickyBox.bottom, hostTop: hostBox.top }));
+      /* CM6 只渲染视口附近的行，第一个渲染节点可能在视口上方很远处；
+         取「真正落在编辑区里的最上面一行」来判有没有被盖住。 */
+      const visTops = [...host.querySelectorAll('.cm-line')]
+        .map((n) => n.getBoundingClientRect().top)
+        .filter((t) => t >= hostBox.top - 1);
+      const firstLineTop = visTops.length ? Math.min(...visTops) : -1;
+      R.push(ok('顶部可见的第一行完整落在便签下方',
+        firstLineTop >= stickyBox.bottom - 1,
+        { firstLineTop, stickyBottom: stickyBox.bottom }));
       /* 点最外层那条 → 光标跳到 outer 声明行 */
-      const outerRow = qa('.sn-sticky-code > div')[0];
+      const outerRow = pane.querySelectorAll('.sn-sticky-code > div')[0];
       R.push(ok('Sticky 行带跳转坐标', outerRow?.hasAttribute('data-sn-pos') === true));
       outerRow.click();
       await tick(); await tick();
@@ -179,50 +214,57 @@
         && plain.selection.from === Number(outerRow.getAttribute('data-sn-pos')),
         { from: plain.selection.from }));
       R.push(ok('跳回起始行后 Sticky 自动消失', !sticky.classList.contains('on')));
-      /* 短块：滚到底起始行仍在视野 → 不钉（不需要长度阈值） */
+
+      /* ① 短块不钉：3 行和 15 行都算「一屏能看完」，滚到底也不出现。
+         15 行是给像素阈值（视口八成）留的样例，不是行数阈值。 */
+      const mid = ['function mid() {'];
+      for (let i = 0; i < 13; i++) mid.push(`  const a${i} = ${i};`);
+      mid.push('}');
+      plain.load(mid.join('\n'), 'js');
+      await tick();
+      plain.scrollTop = 200;
+      await tick(); await tick();
+      R.push(ok('一屏能看完的块不钉（15 行 → 不显示）',
+        !sticky.classList.contains('on')));
       plain.load(['function small() {', '  return 1;', '}'].join('\n'), 'js');
       await tick();
       plain.scrollTop = 100;
       await tick(); await tick();
-      R.push(ok('短块起始行始终可见，不钉（无长度阈值）',
-        !sticky.classList.contains('on')));
+      R.push(ok('短块（3 行）不钉', !sticky.classList.contains('on')));
+
+      /* 关掉开关：立刻收起，之后滚动也不再算 */
+      plain.setSticky(false);
+      await tick(); await tick();
+      R.push(ok('关掉设置开关后立刻收起', !sticky.classList.contains('on')));
+      plain.load(stickyLines.join('\n'), 'js');
+      await tick();
+      plain.scrollTop = 900;
+      await tick(); await tick();
+      R.push(ok('关闭期间滚动也不出现', !sticky.classList.contains('on')));
+      plain.setSticky(true);
+      await tick();
 
       /* ---- 2.8 Sticky 不闪烁：Python 嵌套函数的折叠区间边界 ----
-         回归：判据一旦掺入 this.height 或 view.documentTop（缓存 padding），
+         回归：判据一旦掺入悬浮条自身状态（高度、padding、缓存 documentTop），
          show→判成出区间→hide→判成在区间→show，每帧翻转一次，
          悬浮条和行号栏一起闪。逐位置静观多帧，状态必须不变。 */
-      const pyNested = [
-        'import os', '',
-        'def outer():',
-        '    x = 1',
-        '    def middle():',
-        '        y = 2',
-        '        def inner():',
-        '            z = 3',
-        '            return z',
-        '        return inner()',
-        '    return middle()',
-        '',
-        'def top2():',
-        '    a = 1',
-        '    return a',
-        '',
-        'for i in range(3):',
-        '    print(i)',
-        '',
-        'class C:',
-        '    def m(self):',
-        '        return 1',
-        '',
-        'x = outer()',
-      ].join('\n');
-      plain.load(pyNested, 'py');
+      const py = ['import os', ''];
+      py.push('def outer():');
+      for (let i = 0; i < 20; i++) py.push(`    a${i} = ${i}`);
+      py.push('    def middle():');
+      for (let i = 0; i < 20; i++) py.push(`        b${i} = ${i}`);
+      py.push('        def inner():');
+      for (let i = 0; i < 20; i++) py.push(`            c${i} = ${i}`);
+      py.push('            return 1', '        return 2', '    return 3', '',
+        'def tail():', '    return 0');
+      plain.load(py.join('\n'), 'py');
       await tick();
-      const stickyEl = q('.sn-sticky');
+      const stickyEl = document.querySelector('.sn-sticky');
       /* 纯滚动触发：每个位置静观多帧，on / 高度 / scrollTop 必须稳定。
-         判据若掺入 this.height 或 view.documentTop（缓存 padding）就会震荡。 */
+         ⚠️ 这里连 scrollTop 也比 —— 让位式的高度变化若触发 CM6 的锚点修正，
+         会表现为「滚一下跳一下」，同样是不可接受的抖动。 */
       const flickers = [];
-      for (let y = 0; y <= 600; y += 6) {
+      for (let y = 0; y <= 1300; y += 10) {
         stickySc.scrollTop = y;
         await tick();
         const seen = new Set();
@@ -230,7 +272,7 @@
           await tick();
           seen.add([Math.round(stickySc.scrollTop),
             stickyEl.classList.contains('on') ? 1 : 0,
-            stickyEl.style.getPropertyValue('--sn-sticky-h')].join('/'));
+            Math.round(stickyEl.getBoundingClientRect().height)].join('/'));
         }
         if (seen.size > 1) flickers.push({ y, seen: [...seen] });
       }

@@ -371,19 +371,27 @@ ok('关掉后没有残留的 img 节点', await c.ev(`!document.querySelector('#
 /* ---------- 7. 收尾：把自己开的标签关掉 ----------
    不关的话它们会进会话，下次启动一并恢复 —— 跑几十次之后标签栏能积上百个，
    下一轮的「标签数」断言也就没法看了。脏标签会弹确认框，点「不保存」。 */
-for (let i = 0; i < 40; i++) {
+/* ⚠️ closeTab 返回 Promise：有未保存修改会等一个确认框。这里**不能**用会
+   awaitPromise 的 c.ev —— 那样这一次调用会一直等用户点按钮，20 秒后整体超时
+   （症状：断言全绿、收尾卡死；前面跑过别的探针、会话里带着未保存标签时必现）。
+   发给页面就返回，自己轮询把确认框点掉。 */
+for (let i = 0; i < 60; i++) {
   if ((await tabCount()) === 0) break;
-  await c.ev(`window.__snp.commands.closeTab()`);
-  await sleep(220);
-  const hasDlg = await c.ev(`!!document.querySelector('#dlgOverlay:not(.hidden)')`);
-  if (hasDlg) {
+  await c.send('Runtime.evaluate', {
+    expression: 'window.__snp.commands.closeTab()',
+    awaitPromise: false, returnByValue: true,
+  });
+  await sleep(160);
+  for (let k = 0; k < 3; k++) {
+    const hasDlg = await c.ev(`!!document.querySelector('#dlgOverlay:not(.hidden)')`);
+    if (!hasDlg) break;
     await c.ev(`(() => {
       const btns = [...document.querySelectorAll('#dlgOverlay button')];
       const no = btns.find((b) => /不保存|放弃|Discard/.test(b.textContent));
       (no || btns[btns.length - 1]).click();
       return true;
     })()`);
-    await sleep(220);
+    await sleep(160);
   }
 }
 
