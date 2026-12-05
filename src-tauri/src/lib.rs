@@ -2078,7 +2078,6 @@ pub fn run() {
             pty::pty_kill,
             pty::pty_retarget,
             media::probe_file,
-            media::read_bytes_b64,
             media::archive_list,
             media::archive_read
         ])

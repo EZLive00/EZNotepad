@@ -1,8 +1,13 @@
 // ============================================================
-// viewer.js —— 非文本文件的查看器：图片 / 音视频 / 字体 / 压缩包 / 十六进制
+// viewer.js —— 非文本文件的查看器：图片 / 压缩包
 //
 // 它不是编辑器：标签上带 `t.viewer` 的那些，正文区换成这里的 DOM，
 // 保存、查找、格式化、大纲全都不参与（由 app.js 统一让路）。
+//
+// 只留这两类，是刻意收窄的结果：音视频 / 字体 / 二进制交系统程序 ——
+// 那边本来就比我们能糊的强（解码全、真装进系统、能改）。图片留下是因为
+// 「打开只为看」，缩放与棋盘透明底是即时的；压缩包留下是因为能在不落盘的
+// 前提下看一眼里面有什么，这正是「先确认再解压」那一步需要的能力。
 //
 // 压缩包只在内存里解，不解压到磁盘 —— 「解压到…」是另一个功能，
 // 真做的时候要单独处理路径穿越。
@@ -33,22 +38,13 @@ export function sizeText(n) {
 }
 
 const KIND_LABEL = {
-  image: '图片', audio: '音频', video: '视频', font: '字体',
-  archive: '压缩包', pdf: 'PDF 文档', office: 'Office 文档',
-  binary: '二进制文件', text: '文本',
+  image: '图片', archive: '压缩包', text: '文本',
 };
 
 /** 只要类型名（「图片」）。状态栏左边用它，格式交给右边的徽章 —— 两边都写
     「PNG 图片」，同一句话在一行里出现两次，看着像 bug */
 export function kindName(info) {
   return tt((info && KIND_LABEL[info.kind]) || '文件');
-}
-
-/** 「PNG 图片」：提示语和空态里用 */
-export function kindText(info) {
-  const base = kindName(info);
-  const f = ((info && info.format) || '').toUpperCase();
-  return f && f.length <= 5 ? f + ' ' + base : base;
 }
 
 /**
@@ -158,10 +154,7 @@ export function render(t, host) {
   host.appendChild(root);
   const k = v.info.kind;
   if (k === 'image') paintImage(t, root);
-  else if (k === 'audio' || k === 'video') paintMedia(t, root);
-  else if (k === 'font') paintFont(t, root);
-  else if (k === 'archive') paintArchive(t, root);
-  else paintBinary(t, root);
+  else paintArchive(t, root);
 }
 
 export function clear(host) {
@@ -366,67 +359,6 @@ function paintImage(t, root) {
   bindCommon(t, root);
 }
 
-/* ---------------- 音视频 ---------------- */
-
-function paintMedia(t, root) {
-  const info = t.viewer.info;
-  const b = bar([{ spacer: true }, folderBtn(t), systemBtn(t)]);
-  const stage = el('div', 'vw-stage');
-  const node = document.createElement(info.kind === 'audio' ? 'audio' : 'video');
-  node.controls = true;
-  node.preload = 'metadata';
-  node.className = info.kind === 'audio' ? 'vw-audio' : 'vw-video';
-  node.src = assetUrl(t.path);
-  stage.appendChild(node);
-  root.appendChild(b);
-  root.appendChild(stage);
-  root.appendChild(foot([sizeText(info.size), (info.format || '').toUpperCase()]));
-  bindCommon(t, root);
-}
-
-/* ---------------- 字体 ---------------- */
-
-async function paintFont(t, root) {
-  const info = t.viewer.info;
-  const b = bar([{ spacer: true }, folderBtn(t), systemBtn(t)]);
-  const stage = el('div', 'vw-font-stage');
-  const sample = el('div', 'vw-font');
-  const fam = 'vwnote-face-' + t.id;
-  const text = el('div', 'vw-font-text');
-  const rows = [
-    [72, '汉 Handgloves'],
-    [36, '永和九年，岁在癸丑'],
-    [24, 'The quick brown fox jumps over the lazy dog'],
-    [16, '0123456789 · ABCDEFGHIJKLMNOPQRSTUVWXYZ · abcdefghijklmnopqrstuvwxyz'],
-  ];
-  for (const [size, s] of rows) {
-    const d = el('div', 'vw-font-row', s);
-    d.style.fontSize = size + 'px';
-    text.appendChild(d);
-  }
-  sample.appendChild(text);
-  stage.appendChild(sample);
-  root.appendChild(b);
-  root.appendChild(stage);
-  root.appendChild(foot([sizeText(info.size), (info.format || '').toUpperCase()]));
-
-  try {
-    const face = new FontFace(fam, `url("${assetUrl(t.path)}")`);
-    await face.load();
-    document.fonts.add(face);
-    sample.style.fontFamily = `"${fam}", serif`;
-    /* 真实字体名要等浏览器解析完 CSS 才拿得到，取不到就退回文件名 */
-    const name = face.family && face.family !== fam ? face.family : t.name;
-    const h = el('div', 'vw-font-name', name);
-    stage.insertBefore(h, sample);
-  } catch {
-    sample.style.fontFamily = 'serif';
-    const h = el('div', 'vw-font-name', tt('这个字体加载不了，下面是系统衬线字体的样张'));
-    stage.insertBefore(h, sample);
-  }
-  bindCommon(t, root);
-}
-
 /* ---------------- 压缩包 ---------------- */
 
 function paintArchive(t, root) {
@@ -621,47 +553,3 @@ function errText(e) {
   return (e && (e.message || e.code)) || String(e || '');
 }
 
-/* ---------------- 十六进制 / 未知二进制 ---------------- */
-
-async function paintBinary(t, root) {
-  const info = t.viewer.info;
-  const b = bar([
-    { label: tt('复制十六进制'), act: 'copy-hex' },
-    { spacer: true },
-    folderBtn(t),
-    systemBtn(t),
-  ]);
-  const note = el('div', 'vw-note');
-  note.hidden = true;
-  const stage = el('div', 'vw-hex-stage');
-  const pre = el('pre', 'ar-hex');
-  pre.textContent = tt('正在读取…');
-  stage.appendChild(pre);
-  root.appendChild(b);
-  root.appendChild(note);
-  root.appendChild(stage);
-  root.appendChild(foot([sizeText(info.size), (info.format || '').toUpperCase()]));
-
-  let lastHex = '';
-  try {
-    const b64 = await be.readBytesB64(t.path, 0, 64 * 1024);
-    const bytes = b64ToBytes(b64);
-    lastHex = hexDump(bytes);
-    pre.textContent = lastHex;
-    if (info.size > bytes.length) {
-      note.hidden = false;
-      note.textContent = tt('只显示前 {n}，完整内容请用系统程序打开。', { n: sizeText(bytes.length) });
-    }
-  } catch (e) {
-    pre.textContent = errText(e);
-  }
-
-  b.addEventListener('click', async (e) => {
-    const btn = e.target.closest('[data-act]');
-    if (!btn) return;
-    if (btn.dataset.act === 'copy-hex') {
-      try { await navigator.clipboard.writeText(lastHex); toast(tt('已复制')); } catch { toast(tt('复制失败')); }
-    }
-  });
-  bindCommon(t, root);
-}

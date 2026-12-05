@@ -23,6 +23,7 @@ import { createAppMenu } from './appmenu.js';
 import * as domfind from './domfind.js';
 import { FileTree } from './filetree.js';
 import * as viewer from './viewer.js';
+import { isSvgName, renderSvgPreview, releaseSvgPreview } from './svgpreview.js';
 import { showHistory } from './history.js';
 import { freeUntitledName, moveById } from './taborder.js';
 import { isTearoffLabel, leftTabbar, hitsRect, tabSeed } from './tearoff.js';
@@ -792,8 +793,13 @@ function closeRight(id) {
 export function newTab(name = tt('未命名.md'), content = '', path = null, opts = {}) {
   const t = createTab(name, content, path);
   // 默认模式 = 该类型支持列表的第一项（Markdown 是所见即所得，其余是编辑模式）；
-  // 用户手动切过模式后按 lastMode 记忆
-  t.mode = settings.lastMode[detectKind(name)] || modesFor(detectKind(name))[0];
+  // 用户手动切过模式后按 lastMode 记忆。
+  // SVG 例外：它和 .py/.js 同属 code 族，用 lastMode['code'] 会让「在别的代码
+  // 文件里看过预览」把每个新开的 SVG 都直接盖成图片 —— 那种串味比记住模式更糟。
+  // 所以 SVG 永远从源码进来，要预览按 Ctrl+3（或模式菜单）。
+  t.mode = isSvgName(name)
+    ? 'edit'
+    : (settings.lastMode[detectKind(name)] || modesFor(detectKind(name))[0]);
   Object.assign(t, opts);
   tabs.push(t);
   activate(t.id);
@@ -896,7 +902,9 @@ function activate(id) {
   const allowed = modesFor(kind);
   let mode = t.mode;
   if (!mode || !allowed.includes(mode)) {
-    const last = settings.lastMode[kind];
+    /* SVG 不进 lastMode（见 newTab）：它的 kind 是 code，那个记忆是所有代码
+       文件共用的，会让「看过一次图」变成「以后每个代码文件都开预览」 */
+    const last = isSvgName(t.name) ? '' : settings.lastMode[kind];
     mode = allowed.includes(last) ? last : allowed[0];
   }
   setMode(mode, { fromActivate: true });
@@ -915,6 +923,7 @@ function clearView() {
   wys.clearBlockSel();      // 编辑区被整批换掉，块选中态不该残留
   wys.clearSelMatchNow();   // 编辑区被清空，全局的高亮注册表不会自己消失
   el.wysiwyg.innerHTML = '';
+  releaseSvgPreview(el.preview);
   el.preview.innerHTML = '<div class="diff-empty">' + tt('没有打开的文件') + '</div>';
   el.preview.__pvText = null;   // 容器被换掉了，预览的内容签名也要一起作废
   el.outlineList.innerHTML = '<div class="outline-empty">' + tt('新建或打开一个文件开始。') + '</div>';
@@ -964,7 +973,10 @@ function viewKindOf(t = activeTab()) {
   if (!t) return 'none';
   if (t.viewer) return 'viewer';
   if (t.mode === 'wysiwyg') return 'wys';
-  if (t.mode === 'preview' && detectKind(t.name) === 'md') return 'preview';
+  /* 右侧预览 DOM 正显示着的两种：md 的渲染版，和 SVG 的图片版。
+     SVG 的预览里没有可读文字（只有一张 <img>），所以大纲 / 查找在这条路上
+     自然取到空 —— 那正是期望：图里没有字可找。 */
+  if (t.mode === 'preview' && (detectKind(t.name) === 'md' || isSvgName(t.name))) return 'preview';
   return 'editor';
 }
 
@@ -1017,8 +1029,10 @@ function setMode(mode, opt = {}) {
   t.mode = mode;
   /* 只记忆用户手动切换的模式。激活标签时的自动落位不算「选择」——
      否则默认模式在第一次打开文件时就被写进 lastMode 变成粘滞值，
-     以后改默认永远轮不到生效 */
-  if (!opt.fromActivate) { settings.lastMode[kind] = mode; saveSettings(); }
+     以后改默认永远轮不到生效。
+     ⛔ SVG 不记：它落在 code 族里，一条 'preview' 会把所有代码文件的默认
+     模式一起改掉（下次开 .py 先给你看只读预览）。 */
+  if (!opt.fromActivate && !isSvgName(t.name)) { settings.lastMode[kind] = mode; saveSettings(); }
 
   el.modeLabel.textContent = modeMeta()[mode].short || modeMeta()[mode].label;
   setIcon(el.modeIcon, modeMeta()[mode].icon);
@@ -1030,8 +1044,13 @@ function setMode(mode, opt = {}) {
      以前这里不分类型，代码文件切预览会换成另一套 DOM（另一套行号样式、
      另一套滚动容器、查找还得按 DOM 文字重算），用户看到的是「显示形态变了」，
      而他要的只是「不能改」。所以非 md 的预览 = 编辑器的只读态：
-     行号、折行、滚动、高亮、查找全都还是原来那套。 */
-  const inlinePreview = mode === 'preview' && kind !== 'md';
+     行号、折行、滚动、高亮、查找全都还是原来那套。
+
+     SVG 是唯一的例外：它真有第二种形态（矢量图），预览就该把图渲染出来。
+     仍然只有「编辑 / 预览」两个模式，不新增第三个 —— Ctrl+3、模式菜单、
+     命令面板、设置里记住的偏好全都照旧复用。 */
+  const svgPreview = mode === 'preview' && isSvgName(t.name);
+  const inlinePreview = mode === 'preview' && kind !== 'md' && !svgPreview;
   const showEditor = mode !== 'preview' || inlinePreview;
   const showWys = mode === 'wysiwyg';
   const showPreview = !inlinePreview && (split || mode === 'preview');
@@ -1067,8 +1086,10 @@ function setMode(mode, opt = {}) {
   }
   /* 从这一行起，编辑器里装的就是 t 的内容了。之前它是上一个标签的 */
   renderedTabId = t.id;
-  if (showPreview) renderPreview(kind, t.content, currentLang, el.preview, docDir);
-  else dropPreviewDom();
+  if (showPreview) {
+    if (svgPreview) paintSvgPreview(t, el.preview);
+    else renderPreview(kind, t.content, currentLang, el.preview, docDir);
+  } else dropPreviewDom();
 
   updateModeMenu(kind, allowed);
   updateOutline();
@@ -1104,7 +1125,11 @@ function setMode(mode, opt = {}) {
    一篇 900 行的文档在所见即所得模式下等于把正文在内存里放了两份
    （实测多出 6000+ 节点）。切回预览时 setMode 会重新渲染，代价约 100ms。 */
 function dropPreviewDom() {
-  if (!el.preview || !el.preview.childElementCount) return;
+  if (!el.preview) return;
+  /* SVG 预览挂着一张 Blob，先撤再清 DOM。放在 childElementCount 判断之前：
+     空容器也可能是「刚渲染失败的 SVG」，那也有一张待撤销的 Blob。 */
+  releaseSvgPreview(el.preview);
+  if (!el.preview.childElementCount) return;
   el.preview.innerHTML = '';
   el.preview.__pvText = null;
   el.preview.__pvKind = null;
@@ -1115,6 +1140,9 @@ function dropPreviewDom() {
 function updateModeMenu(kind, allowed) {
   const t = activeTab();
   const ro = isBuiltin(t);   // 内置手册只读：只有「预览」能点
+  /* SVG 的预览是真渲染出来的图，菜单项上直接写明白 —— 否则「预览」在这一族
+     里平时都是「只读源码」，用户没法从字面看出这里会变成一张图 */
+  const svg = !!t && !t.viewer && isSvgName(t.name);
   el.modeMenu.querySelectorAll('button[data-mode]').forEach((b) => {
     const m = b.dataset.mode;
     b.classList.toggle('checked', !!t && t.mode === m);
@@ -1122,7 +1150,8 @@ function updateModeMenu(kind, allowed) {
     /* data-ro 让点击提示说「只读」，而不是「文件类型不支持该模式」 */
     if (ro && m !== 'preview') b.dataset.ro = '1';
     else delete b.dataset.ro;
-    b.title = (ro && m !== 'preview') ? tt('内置手册是只读的') : '';
+    b.title = (ro && m !== 'preview') ? tt('内置手册是只读的')
+      : (svg && m === 'preview' ? tt('把这份 SVG 渲染成图片') : '');
   });
 }
 
@@ -1154,6 +1183,14 @@ function toggleZen(force) {
 }
 
 /* ---------------- 预览 ---------------- */
+/** 画 SVG 预览。预览面右上角那颗「源码」是回路：从图片点一下就回到可编辑的
+ *  源码，不用去记 Ctrl+2 —— VSCode 的图片预览里也是同一个入口。
+ *  ⛔ 三处（setMode / schedulePreview / 下面这个函数）必须走同一个入口，
+ *  少传一次 onSource 就会出现「重载之后按钮没了」这种只在某条路径上的缺陷。 */
+function paintSvgPreview(t, target) {
+  renderSvgPreview(t.content, target, { onSource: () => setMode('edit') });
+}
+
 let previewTimer = 0;
 function schedulePreview() {
   clearTimeout(previewTimer);
@@ -1161,7 +1198,11 @@ function schedulePreview() {
     const t = activeTab();
     if (!t || el.previewPane.classList.contains('hidden')) return;
     const scroll = el.preview.scrollTop;
-    renderPreview(detectKind(t.name), t.content, currentLang, el.preview, t.path ? be.dirName(t.path) : '');
+    /* SVG 的预览是渲染出来的图，不走 renderPreview 的「按类型排版」那一套。
+       外部改动重载（setContent）在预览模式下也会走到这里 —— 不分流就会把
+       图片面当场换成一份带行号的只读源码，看着像「刚存一下就退回去了」。 */
+    if (isSvgName(t.name)) paintSvgPreview(t, el.preview);
+    else renderPreview(detectKind(t.name), t.content, currentLang, el.preview, t.path ? be.dirName(t.path) : '');
     el.preview.scrollTop = scroll;
   }, 120);
 }
@@ -2184,7 +2225,9 @@ function updateStatus() {
   }
   el.stEOL.textContent = t.eol;
   el.stEncoding.textContent = t.encoding;
-  el.fmtBadge.textContent = kindLabel(detectKind(t.name));
+  /* SVG 在语言表里归 xml（kind=code），状态栏写「代码」会让「预览出来是张图」
+     显得莫名其妙 —— 徽章写格式本身 */
+  el.fmtBadge.textContent = isSvgName(t.name) ? 'SVG' : kindLabel(detectKind(t.name));
   updateCursorPos();
   renderTabs();
   syncHist();
@@ -2463,13 +2506,24 @@ export async function openPath(path) {
      报它那个更具体的错误（io.read 带系统原因）。 */
   let info = null;
   try { info = await be.probeFile(path); } catch { info = null; }
-  if (info && info.kind === 'office') return askSystemOpen(path, 'office').then(() => null);
+  const kind = (info && info.kind) || '';
+  if (kind === 'office') return askSystemOpen(path, 'office').then(() => null);
+  /* 音视频 / 字体 / 二进制不内嵌：系统里默认关联的那个程序本来就比我们能糊的强。
+     音视频要扛所有编码（WebView2 放不了的格式一大把）、字体得真的装进系统才看得准、
+     十六进制除了「确认里面是什么」没有第二种用途 —— 双击一个 mp3，用户期待的是
+     响起来，不是应用里多出一块灰色播放条。仍然是先问一句再交系统，不偷偷拉程序。 */
+  if (kind === 'audio' || kind === 'video') return askSystemOpen(path, 'media').then(() => null);
+  if (kind === 'font') return askSystemOpen(path, 'font').then(() => null);
+  if (kind === 'pdf') return askSystemOpen(path, 'pdf').then(() => null);
   /* 压缩包分两种：能进查看器的直接开；7z/rar 这类我们解不了的先问，
      省得开出一个只说「打不开」的空标签。 */
-  if (info && info.kind === 'archive' && !viewer.canBrowseArchive(info)) {
-    return askSystemOpen(path, 'archive').then(() => null);
+  if (kind === 'archive') {
+    return viewer.canBrowseArchive(info) ? newViewerTab(info) : askSystemOpen(path, 'archive').then(() => null);
   }
-  if (info && !info.text) return newViewerTab(info);
+  /* 图片是唯一「打开只为看」、而且我们做得比系统顺手的一类：缩放 / 适应 / 棋盘透明底
+     都是即时的，Windows 照片要先等启动。所以它留在内置查看器里。 */
+  if (kind === 'image') return newViewerTab(info);
+  if (info && !info.text) return askSystemOpen(path, 'binary').then(() => null);
 
   try {
     const r = await be.readText(path);
@@ -2516,6 +2570,9 @@ async function askSystemOpenNow(path, why) {
     pdf: tt('本程序不内置 PDF 阅读器。'),
     office: tt('本程序不直接打开 Office 文档。'),
     archive: tt('本程序还打不开这种压缩包。'),
+    media: tt('本程序不内置音视频播放器。'),
+    font: tt('本程序不内置字体预览。'),
+    binary: tt('本程序不显示二进制文件的内容。'),
   }[why] || tt('本程序打不开这个文件。');
 
   /* 正文用 DOM 拼（textContent）：文件名里带 < > & 的时候，拼 HTML 会被当标签，

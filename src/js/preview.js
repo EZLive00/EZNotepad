@@ -12,6 +12,7 @@ import { highlight, highlightLines } from './highlight.js';
 import { jsonErrorPosition } from './format.js';
 import { renderMathIn } from './math.js';
 import { renderDiagrams } from './diagram.js';
+import { releaseSvgPreview } from './svgpreview.js';
 import { tt } from './i18n.js';
 
 export function renderPreview(kind, text, lang, target, docDir = '') {
@@ -21,6 +22,10 @@ export function renderPreview(kind, text, lang, target, docDir = '') {
      （app.js 的「没有打开的文件」分支就是这么做的）。 */
   if (target.__pvText === text && target.__pvKind === kind
       && target.__pvLang === lang && target.__pvDir === docDir) return;
+  /* 容器是共用的：上一个标签可能是 SVG 预览（棋盘底 + 「适应」的内边距 +
+     一张没撤销的 Blob）。切到 Markdown 这里不收拾干净，正文会带着图片的
+     排版规则出来。签名判断在前，所以这次清理不会牺牲上面的短路。 */
+  releaseSvgPreview(target);
   target.__pvText = text;
   target.__pvKind = kind;
   target.__pvLang = lang;

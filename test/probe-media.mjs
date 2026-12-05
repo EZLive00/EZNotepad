@@ -13,7 +13,8 @@
 //   - tar.gz 走同一条路
 //   - 7z / PDF / Office 这类本程序打不开的：**先问一句**要不要用系统程序打开，
 //     取消就什么都不发生（不建标签、不拉系统程序）
-//   - 未知二进制 → 十六进制，从 00000000 开始
+//   - 音视频 / 字体 / 未知二进制：同样先问一句（不内嵌播放器 / 样张 / 十六进制）
+//   - 压缩包里的二进制条目仍然显示十六进制（viewer 里最后一处 hex）
 //   - ASCII 的陌生扩展名仍然退化成文本标签（别把文本当二进制）
 //   - 切回文本标签：查看器让位、编辑器回来、Ctrl+F 恢复
 //   - 同一个文件再点一次：复用标签，不开第二个
@@ -38,6 +39,8 @@ writeZip(P('pack.zip'), [
   { name: 'readme.txt', data: 'top level\n' },
   { name: 'docs/a.txt', data: 'hello from inside the archive\n' },
   { name: 'docs/b.json', data: '{"k":1}\n' },
+  /* 归档里的二进制条目：查看器里最后一处还用到十六进制 dump 的地方 */
+  { name: 'docs/blob.dat', data: Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x41, 0x42]) },
 ]);
 writeZip(P('fake.7z'), [{ name: 'x.txt', data: 'x' }]);
 writeTarGz(P('pack.tgz'), [
@@ -55,6 +58,9 @@ writeTarGz(P('pack.tgz'), [
   const { writeFileSync } = await import('node:fs');
   writeFileSync(P('blob.bin'), Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x41, 0x42, 0x43]));
   writeFileSync(P('note.xyz'), 'plain ascii text, no NUL bytes\n');
+  /* 字体：按扩展名认（ttf 不在文件头 sniff 表里），内容空着就够 —— 探针只验
+     「先问一句」，不问里面是什么字形 */
+  writeFileSync(P('face.ttf'), Buffer.alloc(0));
   /* 本程序打不开的两种：PDF 连探测都走不到（openPath 先按扩展名拦），
      docx 则是「Office 扩展名优先于魔数」那条判据 —— 内容是合法 zip，
      但它是 Office 文档，不该被列成一个压缩包。 */
@@ -201,21 +207,30 @@ const tabsBefore = await tabCount();
 await open(P('pack.zip'));
 const s2 = await state();
 ok('zip 打开成查看器', s2 && s2.kind === 'archive', JSON.stringify(s2));
-ok('列出 3 个条目', s2 && s2.entries === 3, String(s2 && s2.entries));
+ok('列出 4 个条目', s2 && s2.entries === 4, String(s2 && s2.entries));
 ok('顶层是 docs/ 与 readme.txt',
   JSON.stringify(await rows()) === JSON.stringify(['docs/', 'readme.txt']), JSON.stringify(await rows()));
 ok('压缩包用了新标签（没有覆盖上一个）', (await tabCount()) === tabsBefore + 1, String(await tabCount()));
 
 await c.ev(`window.__snp.viewer.enter('docs')`);
 await sleep(500);
-ok('进 docs 后只剩两个文件',
-  JSON.stringify(await rows()) === JSON.stringify(['docs/a.txt', 'docs/b.json']), JSON.stringify(await rows()));
+ok('进 docs 后只剩三个文件',
+  JSON.stringify(await rows()) === JSON.stringify(['docs/a.txt', 'docs/b.json', 'docs/blob.dat']), JSON.stringify(await rows()));
 
 await c.ev(`window.__snp.viewer.openEntry('docs/b.json')`);
 await waitFor(async () => !!(await c.ev(`document.querySelector('#viewerPane .ar-text')`)));
 ok('条目内容真的解出来了',
   /"k"\s*:\s*1/.test(await c.ev(`(document.querySelector('#viewerPane .ar-text') || {}).textContent`) || ''),
   JSON.stringify((await c.ev(`(document.querySelector('#viewerPane .ar-text') || {}).textContent`) || '').slice(0, 40)));
+
+/* 归档里的二进制条目：查看器里最后一处 hex 分支（顶层二进制已经交系统了） */
+await c.ev(`document.querySelector('#viewerPane .vw-btn').click()`);
+await sleep(300);
+await c.ev(`window.__snp.viewer.openEntry('docs/blob.dat')`);
+await waitFor(async () => !!(await c.ev(`document.querySelector('#viewerPane .ar-hex')`)));
+const hexText = await c.ev(`(document.querySelector('#viewerPane .ar-hex') || {}).textContent || ''`);
+ok('压缩包里的二进制条目仍然显示十六进制，从 00000000 起',
+  /^00000000/.test(hexText) && (await state()).hexLines >= 1, JSON.stringify(hexText.slice(0, 32)));
 
 await c.ev(`document.querySelector('#viewerPane .vw-btn').click()`);
 await sleep(400);
@@ -242,16 +257,33 @@ ok('tar.gz 也能列条目', sTgz && sTgz.kind === 'archive' && sTgz.entries ===
 ok('tar.gz 里读得出子目录文件',
   JSON.stringify(await rows()) === JSON.stringify(['docs/', 'readme.txt']), JSON.stringify(await rows()));
 
-/* ---------- 2.5 音频（CSP 的 media-src 少一条，这里才会红） ---------- */
-await open(P('tone.wav'));
-const sWav = await state();
-ok('wav 打开成音频查看器', sWav && sWav.kind === 'audio', JSON.stringify(sWav));
-ok('audio 元素真的拿到了时长（说明 asset 协议与 CSP 都放行了）',
-  await waitFor(async () => {
-    const d = await c.ev(`(() => { const a = document.querySelector('#viewerPane audio'); return a ? a.duration : 0; })()`);
-    return d > 0.2;
-  }, 5000),
-  String(await c.ev(`(() => { const a = document.querySelector('#viewerPane audio'); return a ? a.duration : -1; })()`)));
+/* ---------- 2.5 音视频 / 字体：不内嵌，先问一句再交系统 ----------
+   用户口径：这类文件不用内置查看器，交系统里默认关联的程序 ——
+   但仍然先提示、确认后才打开。tone.wav 还照造：验的正是「不再出现播放条」。 */
+const tabsBeforeMedia = await tabCount();
+const activeBeforeMedia = await c.ev(`(window.__snp.getActiveTab() || {}).path`);
+
+await openThenAsk(P('tone.wav'));
+const dWav = await waitDialog();
+ok('wav 先问一句，而不是开一个内嵌播放器',
+  !!dWav && /用系统程序打开/.test(dWav.title) && /音视频播放器/.test(dWav.body), dWav && dWav.body);
+ok('音频没有建查看器标签', (await tabCount()) === tabsBeforeMedia, String(await tabCount()));
+ok('正文区没有出现播放器（上一个查看器还在，但没多出 audio/video）',
+  (await c.ev(`!!document.querySelector('#viewerPane audio, #viewerPane video')`)) === false);
+await clickDialog('取消');
+await sleep(260);
+ok('取消后弹层关掉、标签数不变',
+  (await dialog()) === null && (await tabCount()) === tabsBeforeMedia, String(await tabCount()));
+
+await openThenAsk(P('face.ttf'));
+const dFont = await waitDialog();
+ok('字体也先问一句（不内嵌样张）',
+  !!dFont && /字体预览/.test(dFont.body) && /face\.ttf/.test(dFont.body), dFont && dFont.body);
+ok('字体没有建查看器标签', (await tabCount()) === tabsBeforeMedia, String(await tabCount()));
+await clickDialog('取消');
+await sleep(260);
+ok('两次取消之后还停在原来那个标签上',
+  (await c.ev(`(window.__snp.getActiveTab() || {}).path`)) === activeBeforeMedia, String(activeBeforeMedia));
 
 /* ---------- 3. 本程序打不开的格式：先问，不偷偷拉系统程序 ----------
    用户口径：不要直接调用系统里别的程序，先提示、确认后再打开。
@@ -290,14 +322,18 @@ ok('Office 取消后没有标签', (await tabCount()) === tabsBeforeAsk, String(
 ok('取消后还停在原来那个标签上',
   (await c.ev(`(window.__snp.getActiveTab() || {}).path`)) === activeBeforeAsk, String(activeBeforeAsk));
 
-/* ---------- 4. 未知二进制 ---------- */
-await open(P('blob.bin'));
-const s4 = await state();
-ok('未知二进制开成十六进制', s4 && s4.kind === 'binary', JSON.stringify(s4));
-ok('十六进制有内容且从 00000000 起',
-  s4 && s4.hexLines >= 1
-  && /^00000000/.test(await c.ev(`(document.querySelector('#viewerPane .ar-hex') || {}).textContent`) || ''),
-  String(s4 && s4.hexLines));
+/* ---------- 4. 未知二进制：同样交系统，不再糊一个十六进制视图 ---------- */
+await openThenAsk(P('blob.bin'));
+const dBin = await waitDialog();
+ok('二进制先问一句，而不是开一个只读的十六进制标签',
+  !!dBin && /用系统程序打开/.test(dBin.title) && /二进制/.test(dBin.body) && /blob\.bin/.test(dBin.body),
+  dBin && dBin.body);
+ok('二进制没有建查看器标签', (await tabCount()) === tabsBeforeAsk, String(await tabCount()));
+await clickDialog('取消');
+await sleep(260);
+ok('取消后没有标签，也没有十六进制内容留在正文',
+  (await tabCount()) === tabsBeforeAsk
+  && (await c.ev(`!!document.querySelector('#viewerPane .ar-hex')`)) === false, String(await tabCount()));
 
 /* ---------- 5. 陌生扩展名但内容是文本 ---------- */
 await open(P('note.xyz'));

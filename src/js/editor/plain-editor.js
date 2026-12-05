@@ -61,16 +61,23 @@ function foldMarkerDOM(open) {
   return wrap;
 }
 
-/* ---------------- Sticky Line：滚动时钉住当前括号的起始行 ----------------
-   IDEA 那种效果：视口滚进一对括号内部后，起始行作为「视觉便签」钉在顶部。
-   两个关键判据：
-     · 用 CM6 的 foldable() 找语法折叠区间，而不是自己数括号 —— 它认识字符串、
-       注释里的假括号；没有折叠信息的纯文本本来就不该有 Sticky Line。
-     · 悬浮条横跨行号栏与正文：左边自己画真实行号，右边画起始行（最多两行），
-       背景用纸面实底。出现时同步加 .cm-content 上内边距并补 scrollTop，
-       正文的视觉位置不动，悬浮条也不会盖住正在读的那行。 */
+/* ---------------- Sticky Line：IDEA 式祖先链 ----------------
+   对齐 JetBrains IDEA 2024.1 起的 Sticky Lines（默认开启）交互：
+     · 滚动时自动把当前所在作用域的**祖先声明**钉在顶部 —— 纯滚动触发，
+       不是点击激活，也没有「块要超过一屏」的硬阈值。
+     · 某层起始行还在视野里就不钉它，滚到看不见了才钉。短块的开头一直
+       看得见，自然永远不会出 Sticky —— 这正是「只在找完整段时才需要」。
+     · 点某条 sticky 行 = 跳到那个声明（IDEA 的 click to navigate），
+       不是把 Sticky 打开/关掉的开关。
+   实现要点：
+     · 用 CM6 的 foldable() 逐行往上收集折叠区间，得到整条祖先链；它认识
+       字符串、注释里的假括号，没有折叠信息的纯文本本来就不该有 Sticky。
+     · 悬浮条横跨行号栏与正文，左边画真实行号、右边画各层起始行；出现时
+       同步给 .cm-content 加内边距并补 scrollTop，正文视觉位置不动。
+     · ⚠️ 判据只用单一几何量 docY = scrollTop - 实时 paddingTop，与悬浮条
+       自身状态解耦，否则 show/hide 改 padding + scrollTop 会形成反馈震荡。 */
 const STICKY_MAX_BACK = 400;
-const STICKY_MAX_ROWS = 2;
+const STICKY_MAX_ROWS = 5;     // IDEA 默认最多 5 条
 const STICKY_MAX_CHARS = 160;
 
 class StickyLine {
@@ -81,7 +88,6 @@ class StickyLine {
 
     this.el = document.createElement('div');
     this.el.className = 'sn-sticky';
-    this.el.setAttribute('aria-hidden', 'true');
     this.numCol = document.createElement('div');
     this.numCol.className = 'sn-sticky-nums';
     this.codeCol = document.createElement('div');
@@ -91,6 +97,24 @@ class StickyLine {
 
     this.onScroll = () => this.schedule();
     view.scrollDOM.addEventListener('scroll', this.onScroll, { passive: true });
+    /* 点某条 sticky 行跳到对应声明 —— 和 IDEA 一样是导航，不是开关 */
+    this.onClick = (e) => this.jumpTo(e);
+    this.el.addEventListener('click', this.onClick);
+  }
+
+  /** 点击 sticky 行 → 滚动并把光标放到那条声明的起始位置 */
+  jumpTo(e) {
+    const row = e.target.closest('[data-sn-pos]');
+    if (!row || !this.el.contains(row)) return;
+    const pos = Number(row.getAttribute('data-sn-pos'));
+    if (!Number.isFinite(pos)) return;
+    const view = this.view;
+    e.preventDefault();
+    view.dispatch({
+      selection: { anchor: pos },
+      effects: EditorView.scrollIntoView(pos, { y: 'start' }),
+    });
+    view.focus();
   }
 
   schedule() {
@@ -102,39 +126,58 @@ class StickyLine {
     const view = this.view;
     const st = view.state;
     const sc = view.scrollDOM;
-    /* 可见的第一行是悬浮条底下那行；documentTop 指向第一行文字的顶，不含 padding */
-    const docY = Math.max(0, this.height + 1 - view.documentTop);
+    /* ⚠️ 判据必须与悬浮条自身状态解耦，否则会在折叠区间边界无限翻转：
+         show/hide 时同时改 .cm-content 的 paddingTop 与 scrollTop（等量抵消，
+         正文视觉位置不变），若判据掺入 this.height、或走 view.documentTop
+         （它用 CM6 内部缓存的 padding，要等下一帧 requestMeasure 才同步），
+         就会出现 show→判成出区间→hide→判成在区间→show，悬浮条和行号栏一起闪。
+         用实时 computed paddingTop：scrollTop - paddingTop 在 show/hide 前后
+         恒定，判据只由真实滚动位置决定。 */
+    const pad = parseFloat(getComputedStyle(view.contentDOM).paddingTop) || 0;
+    const docY = Math.max(0, sc.scrollTop - pad + 1);
     const top = view.lineBlockAtHeight(docY).from;
 
-    /* 从当前行往上找最近的折叠起始行。倒序第一个命中的就是最内层括号 */
-    let range = null;
+    /* 从当前行往上扫，收集所有「起始行已滚出视野、且区间还罩着 top」的
+       折叠区间，得到祖先链。foldable(st, line.from, line.to) 只返回**从
+       line.from 开始**的区间，所以逐行调用才能拿到外层的类/函数。
+       ⛔ 不是只看一行：同一起点可能有多个候选，逐行扫才能拿到完整链。 */
+    const chain = [];
     let line = view.lineBlockAt(top);
     for (let i = 0; i < STICKY_MAX_BACK; i++) {
       const r = foldable(st, line.from, line.to);
-      if (r && r.from < top && r.to > top) { range = r; break; }
-      /* ⚠️ 循环条件别写成 line.from > 0 —— 那样第一行永远不会被检查，
-         从第 1 行开始的整个函数就永远不出 Sticky Line。 */
+      /* r.from == from 时，foldable 给的是从这一行开始的折叠区间；
+         要罩住 top 才会钉。去重按 from，最内层先拿到。 */
+      if (r && r.from <= top && r.to > top && !chain.some((x) => x.from === r.from)) {
+        const startBlock = view.lineBlockAt(r.from);
+        const startText = st.doc.lineAt(r.from).text;
+        /* 起始行还看得见 → 这段开头就在眼前，不用钉；
+           没有括号的折叠（Markdown 标题那种）也不钉。 */
+        if (startBlock.bottom < docY && /[([{]/.test(startText)) {
+          chain.push(r);
+          if (chain.length >= STICKY_MAX_ROWS) break;
+        }
+      }
       if (line.from === 0) break;
       line = view.lineBlockAt(line.from - 1);
     }
-    if (!range) { this.hide(); return; }
-
-    const start = st.doc.lineAt(range.from);
-    const endNo = st.doc.lineAt(range.to).number;
-    /* 一行写完的块不值得钉；没有括号字符的折叠（例如 Markdown 标题）也不钉 */
-    if (endNo - start.number < 2 || !/[([{]/.test(start.text)) { this.hide(); return; }
+    /* 从外到内显示（IDEA：所属类在上、当前方法在下） */
+    chain.sort((a, b) => a.from - b.from);
+    if (!chain.length) { this.hide(); return; }
 
     const nums = [];
     const codes = [];
-    for (let n = start.number; n <= Math.min(endNo, start.number + STICKY_MAX_ROWS - 1); n++) {
+    for (const r of chain) {
+      const lineNo = st.doc.lineAt(r.from).number;
       /* 只去尾部空白：保留缩进，悬浮行才和下面的正文对齐 */
-      const text = st.doc.line(n).text.replace(/\s+$/, '');
+      const text = st.doc.lineAt(r.from).text.replace(/\s+$/, '');
       if (!text) continue;
       const num = document.createElement('div');
-      num.textContent = String(n);
+      num.textContent = String(lineNo);
+      num.setAttribute('data-sn-pos', String(r.from));
       nums.push(num);
       const code = document.createElement('div');
       code.textContent = text.slice(0, STICKY_MAX_CHARS);
+      code.setAttribute('data-sn-pos', String(r.from));
       codes.push(code);
     }
     if (!nums.length) { this.hide(); return; }
@@ -162,6 +205,9 @@ class StickyLine {
   hide() {
     if (!this.height && !this.el.classList.contains('on')) return;
     const view = this.view;
+    /* 清掉上一帧的行，避免隐藏后 DOM 里还留着旧内容 */
+    this.numCol.replaceChildren();
+    this.codeCol.replaceChildren();
     this.el.classList.remove('on');
     view.dom.classList.remove('cm-hasSticky');
     view.dom.style.removeProperty('--sn-sticky-h');
@@ -175,6 +221,7 @@ class StickyLine {
   destroy() {
     if (this.raf) cancelAnimationFrame(this.raf);
     this.view.scrollDOM.removeEventListener('scroll', this.onScroll);
+    this.el.removeEventListener('click', this.onClick);
     this.el.remove();
   }
 }
@@ -477,6 +524,7 @@ export class PlainEditor {
     try {
       this.view.setState(EditorState.create({ doc: text || '', extensions: this._exts() }));
       this.view.scrollDOM.scrollTop = prevScroll;
+      /* 换文档后 scrollTop 被程序改动，重算悬浮条（祖先链偏移已全部失效） */
       this.sticky.schedule();
     } finally {
       this.silent = false;

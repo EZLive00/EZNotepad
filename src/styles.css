@@ -1196,11 +1196,18 @@ body.ft-dragging .ft-root { cursor: grabbing; }
   display: none;
   position: absolute; top: 0; left: 0; right: 0; z-index: 300;
   align-items: stretch;
+  /* 轻微的悬浮感，和下面的正文工作区分开：沿用浮层那套 0.5px 描边 +
+     --shadow-float 一层淡影，底部两角给一点圆角。纸面实底不能透明
+     （横向滚动时长行从底下经过会透字）；阴影是画在盒子外面的，不影响遮盖。 */
   background: var(--bg-panel);
-  border-bottom: var(--bw) solid var(--line);
+  border: var(--bw) solid var(--line-strong);
+  border-top: 0;
+  border-radius: 0 0 var(--r-1) var(--r-1);
+  box-shadow: var(--shadow-float);
   font-family: var(--font-mono); font-size: var(--fs-editor); line-height: 1.65;
   color: var(--fg-soft);
-  pointer-events: none;
+  /* IDEA 式：点某条 sticky 行跳到对应声明，所以要能接收点击 */
+  pointer-events: auto;
 }
 .sn-sticky.on { display: flex; }
 .sn-sticky-nums {
@@ -1215,6 +1222,12 @@ body.ft-dragging .ft-root { cursor: grabbing; }
   overflow: hidden;
 }
 .sn-sticky-code > div { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+/* 每条祖先行整行都可点：hover 时给一层淡底，明确它是导航入口 */
+.sn-sticky-nums > div, .sn-sticky-code > div {
+  cursor: pointer;
+  transition: background-color 100ms ease;
+}
+.sn-sticky-nums > div:hover, .sn-sticky-code > div:hover { background: var(--bg-hover); }
 
 .wysiwyg {
   flex: 1; overflow-y: auto;
@@ -1283,6 +1296,60 @@ input[type="search"] { cursor: var(--cur-text), text; }
 }
 /* 宽窗口下正文居中对齐到一个固定的行长，避免一行拉出一百多个字 */
 .preview-body > *, .preview-body > .md { max-width: var(--read-measure); margin-inline: auto; }
+
+/* ---- SVG 渲染预览（「源码 ↔ 图片」里的图片那一半） ---- */
+/* 棋盘底铺满整个预览面：SVG 里透明的地方要看得出来，不能和纸面糊在一起。
+   同一套 16px 斜纹在图片查看器的舞台上已经用过，两处观感要一致 */
+.preview-body.is-svg {
+  padding: 0;
+  overflow: auto;
+  background-color: var(--bg-panel);
+  background-image:
+    linear-gradient(45deg, var(--bg-soft) 25%, transparent 25%, transparent 75%, var(--bg-soft) 75%),
+    linear-gradient(45deg, var(--bg-soft) 25%, transparent 25%, transparent 75%, var(--bg-soft) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+/* ⛔ 上面那条 `.preview-body > *` 会把内容收成阅读行长再居中 ——
+   图片预览要铺满可用宽度，得整条盖掉（否则窄窗口里图会被切成中间一条） */
+.preview-body.is-svg > * { max-width: none; margin-inline: 0; }
+.svg-pv {
+  position: relative; min-height: 100%; padding: 20px;
+  /* safe center：图比容器大时退化成「从左上开始」，
+     普通 center 会把溢出到上方的那半截滚不到 */
+  display: grid; place-items: safe center;
+}
+.svg-pv-img {
+  display: block; max-width: 100%; height: auto;
+  user-select: none; cursor: zoom-in;
+  /* 透明图上没有边界，给一条极淡的描边让它「站住」（与图片查看器同口径） */
+  box-shadow: 0 0 0 var(--bw) var(--line);
+}
+/* 点一下切到实际大小：再点回「适应窗口」 */
+.svg-pv-img.actual { max-width: none; cursor: zoom-out; }
+.svg-pv-size {
+  position: absolute; right: 10px; bottom: 10px;
+  padding: 2px 7px; border-radius: var(--r-1);
+  background: var(--bg-panel); border: var(--bw) solid var(--line);
+  color: var(--fg-faint); font-size: var(--fs-1);
+  font-variant-numeric: tabular-nums;
+}
+/* 预览面右上角的「源码」：从图回到源码的显式回路（另一个入口是 Ctrl+2）。
+   半透明压在图上，不抢视线；hover 才完全实起来 */
+.svg-pv-back {
+  position: absolute; top: 12px; right: 12px; z-index: 2;
+  height: 26px; padding: 0 10px; border-radius: var(--r-1);
+  background: var(--bg-panel); border: var(--bw) solid var(--line);
+  color: var(--fg-soft); font-size: var(--fs-1); cursor: pointer;
+  opacity: .82;
+}
+.svg-pv-back:hover { opacity: 1; color: var(--fg); }
+.svg-pv-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 60px 20px; text-align: center;
+}
+.svg-pv-empty-t { color: var(--fg); font-size: var(--fs-3); }
+.svg-pv-empty-s { color: var(--fg-faint); font-size: var(--fs-1); max-width: 46ch; line-height: 1.6; }
 
 /* 阅读排版：字号阶梯拉开、段距统一，靠字号 + 字重分段（Notion 派）。
    与编辑区同口径：段落 .9em，标题用 calc(.9em / 字号倍数) 反算回同一个
@@ -1785,9 +1852,6 @@ body.resizing-v { cursor: row-resize; user-select: none; }
 /* 归档里的图片没有缩放，就按舞台宽高收着 */
 .vw-img.in-archive { max-width: 100%; max-height: 100%; box-shadow: none; }
 
-.vw-audio { width: min(560px, 100%); }
-.vw-video { max-width: 100%; max-height: 100%; background: #000; }
-
 /* 底部一行元信息：宽度、体积、格式 */
 .vw-foot {
   flex: none; height: 26px; display: flex; align-items: center;
@@ -1810,19 +1874,6 @@ body.resizing-v { cursor: row-resize; user-select: none; }
   background: var(--chg-bg); color: var(--chg-fg); font-size: var(--fs-1);
 }
 .vw-note[hidden] { display: none; }
-
-/* ---- 字体样张 ---- */
-/* 字体样张与十六进制都不走 .vw-stage 那套 grid 居中：
-   grid + place-items:center 会把内容按 max-content 收窄再居中，
-   长行十六进制和被截短，样张也会缩在中间。各自铺满即可 */
-.vw-font-stage, .vw-hex-stage {
-  flex: 1; min-height: 0; overflow: auto; padding: 12px;
-}
-.vw-font-name {
-  font-size: var(--fs-1); color: var(--fg-faint); margin: 0 0 18px;
-  padding-bottom: 8px; border-bottom: var(--bw) solid var(--line);
-}
-.vw-font-row { line-height: 1.25; margin-bottom: 10px; color: var(--fg); }
 
 /* ---- 压缩包 ---- */
 .vw-crumbs {

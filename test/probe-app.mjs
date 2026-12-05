@@ -3246,32 +3246,133 @@ try {
     })()`));
   }
 
-  /* ---- Sticky Line（放在最后：新建一个 js 标签，不干扰前面的标签场景）---- */
+  /* ---- Sticky Line / IDEA 式祖先链（放在最后：新建 js 标签，不干扰前面场景）---- */
   {
-    const sl = ['function outer() {'];
-    for (let i = 0; i < 40; i++) sl.push(`  const v${i} = ${i};`);
-    sl.push('  return 0;', '}');
+    const sl = [
+      'function outer() {',
+      '  function middle() {',
+      '    function inner() {',
+    ];
+    for (let i = 0; i < 90; i++) sl.push(`      const v${i} = ${i};`);
+    sl.push('    }', '  }', '}');
     await ev(`window.__snp.newTab('sticky-probe.js', ${JSON.stringify(sl.join('\n'))}, null)`);
     await sleep(500);
-    await ev(`(() => { window.__snp.plain.scrollTop = 500; return 1; })()`);
-    await sleep(500);
-    const sticky = JSON.parse(await ev(`(() => {
+    const readSticky = `(() => {
       const s = document.querySelector('#editor .sn-sticky');
       const g = document.querySelector('#editor .cm-gutters');
       if (!s) return JSON.stringify(null);
+      const cs = getComputedStyle(s);
       return JSON.stringify({
         on: s.classList.contains('on'),
         nums: [...s.querySelectorAll('.sn-sticky-nums > div')].map((n) => n.textContent.trim()),
         code: [...s.querySelectorAll('.sn-sticky-code > div')].map((n) => n.textContent.trim()),
+        pos: [...s.querySelectorAll('.sn-sticky-code > div')].map((n) => n.getAttribute('data-sn-pos')),
         numW: s.querySelector('.sn-sticky-nums').getBoundingClientRect().width,
         gutW: g ? g.getBoundingClientRect().width : -1,
+        shadow: cs.boxShadow, border: cs.borderBottomWidth, bg: cs.backgroundColor,
+      });
+    })()`;
+    /* 顶部：起始行都在视野 → 不钉 */
+    await ev(`(() => { window.__snp.plain.scrollTop = 0; return 1; })()`);
+    await sleep(400);
+    const atTop = JSON.parse(await ev(readSticky));
+    ok('真机：起始行在视野里不钉 Sticky（纯滚动，无需点击）',
+      !!atTop && !atTop.on, JSON.stringify(atTop));
+    /* 滚进最内层：祖先链从外到内 + 真实行号 */
+    await ev(`(() => { window.__snp.plain.scrollTop = 900; return 1; })()`);
+    await sleep(400);
+    const sticky = JSON.parse(await ev(readSticky));
+    ok('真机：滚进嵌套函数出现 Sticky 祖先链（从外到内）',
+      !!sticky && sticky.on && sticky.code.length === 3
+        && sticky.code[0].includes('function outer')
+        && sticky.code[1].includes('function middle')
+        && sticky.code[2].includes('function inner'), JSON.stringify(sticky));
+    ok('真机：Sticky 每行带真实行号并盖住行号栏',
+      !!sticky && JSON.stringify(sticky.nums) === JSON.stringify(['1', '2', '3'])
+        && sticky.gutW > 0 && Math.abs(sticky.numW - sticky.gutW) < 2, JSON.stringify(sticky));
+    ok('真机：Sticky 有淡影 + 描边的悬浮感',
+      !!sticky && sticky.shadow !== 'none' && sticky.border !== '0px', JSON.stringify(sticky));
+    /* 点最外层那条 → 跳到 outer 声明，Sticky 自动消失 */
+    await ev(`(() => {
+      const row = document.querySelector('#editor .sn-sticky-code > div');
+      if (row) row.click();
+      return 1;
+    })()`);
+    await sleep(400);
+    const jumped = JSON.parse(await ev(`(() => {
+      const p = window.__snp.plain;
+      return JSON.stringify({
+        line: p.view.state.doc.lineAt(p.selection.from).text.trim(),
+        on: document.querySelector('#editor .sn-sticky').classList.contains('on'),
       });
     })()`));
-    ok('真机：滚进括号内部出现 Sticky Line，并带真实行号',
-      !!sticky && sticky.on && sticky.nums.includes('1')
-        && sticky.code.some((t) => t.includes('function outer')), JSON.stringify(sticky));
-    ok('真机：Sticky Line 左栏盖住行号栏（真行号可见）',
-      !!sticky && sticky.gutW > 0 && Math.abs(sticky.numW - sticky.gutW) < 2, JSON.stringify(sticky));
+    ok('真机：点击 Sticky 行跳到对应声明、Sticky 自动收起',
+      !!jumped && jumped.line.includes('function outer') && !jumped.on, JSON.stringify(jumped));
+  }
+
+  /* ---- SVG：源码 ↔ 图片预览 ----
+     离线 run-app 已经验过接线；真机这层要证的是 WebView2 里 `<img src="blob:">`
+     真能解码 —— CSP 的 img-src 少了 `blob:` 时界面上什么都不报，只是永远一张空图。 */
+  {
+    const dir = path.join(os.tmpdir(), 'eznotepad-probe', 'svg');
+    fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, 'probe-svg.svg');
+    fs.writeFileSync(f, '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="90">'
+      + '<rect width="180" height="90" fill="#16a34a"/><circle cx="90" cy="45" r="30" fill="#fff"/></svg>', 'utf8');
+    await ev(`window.__snp.openPath(${JSON.stringify(f)})`);
+    await sleep(800);
+    const src = JSON.parse(await ev(`(() => {
+      const t = window.__snp.getActiveTab();
+      return JSON.stringify({ name: t.name, mode: t.mode, head: t.content.slice(0, 4) });
+    })()`));
+    ok('真机：SVG 打开是源码（不是「交给系统」、也不是查看器）',
+      src.name === 'probe-svg.svg' && src.mode === 'edit' && src.head === '<svg', JSON.stringify(src));
+
+    await ev(`window.__snp.commands.modePreview()`);
+    await sleep(600);
+    const pv = JSON.parse(await ev(`(() => {
+      const box = document.getElementById('preview');
+      const img = box.querySelector('.svg-pv-img');
+      return JSON.stringify({
+        mode: window.__snp.getActiveTab().mode,
+        isSvg: box.classList.contains('is-svg'),
+        scheme: img ? String(img.getAttribute('src')).split(':')[0] : '',
+        nw: img ? img.naturalWidth : 0,
+        nh: img ? img.naturalHeight : 0,
+        edHidden: document.getElementById('editorPane').classList.contains('hidden'),
+        pvHidden: document.getElementById('previewPane').classList.contains('hidden'),
+        back: !!box.querySelector('.svg-pv-back'),
+      });
+    })()`));
+    ok('真机：切预览渲染成图（Blob 解码出 180 × 90，说明 CSP 放行了 blob:）',
+      pv.mode === 'preview' && pv.isSvg && pv.scheme === 'blob'
+        && pv.nw === 180 && pv.nh === 90 && pv.edHidden && !pv.pvHidden && pv.back, JSON.stringify(pv));
+
+    /* 从预览面那颗「源码」按钮回去 —— 这是用户真正会点的路（Ctrl+2 是另一条） */
+    await ev(`(() => {
+      const b = document.querySelector('.svg-pv-back');
+      if (b) b.click();
+      return !!b;
+    })()`);
+    await sleep(500);
+    const back = JSON.parse(await ev(`(() => {
+      const box = document.getElementById('preview');
+      return JSON.stringify({
+        mode: window.__snp.getActiveTab().mode,
+        url: box.__pvUrl || null,
+        img: !!document.querySelector('.svg-pv-img'),
+      });
+    })()`));
+    ok('真机：点「源码」回到编辑模式，图片与 Blob 都撤掉',
+      back.mode === 'edit' && back.url === null && !back.img, JSON.stringify(back));
+
+    /* 收尾：这个标签没编辑过（干净），直接关 */
+    await ev(`(() => {
+      const t = [...document.querySelectorAll('.tab[data-id]')]
+        .find(x => (x.title || '').endsWith('probe-svg.svg'));
+      if (t) t.querySelector('.tab-close').click();
+    })()`);
+    await sleep(400);
   }
 } catch (e) {
   ok('探针执行完成', false, e.message);

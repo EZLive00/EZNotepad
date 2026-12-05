@@ -1427,6 +1427,124 @@ try {
     ok('调试面可用（探针靠它拿类型与缩放）', vp.api && vp.active === false, JSON.stringify(vp));
   }
 
+  // ---- SVG：源码 ↔ 图片预览（VSCode 那套双形态） ----
+  // 后端早就把 SVG 标成「文本 + svg」双身份，但前端一直只当普通源码打开。
+  // 这一组验的是：同一标签、同一份内容，Ctrl+2 / Ctrl+3（即 modeEdit / modePreview）
+  // 在源码和渲染图之间切，别串味到别的代码文件。
+  {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60">'
+      + '<rect width="120" height="60" fill="#3b82f6"/><circle cx="60" cy="30" r="20" fill="#fff"/></svg>';
+    await ev(`window.__snp.newTab('probe-shot.svg', ${JSON.stringify(svg)}, null)`);
+    await sleep(200);
+    const st = await ev(`(() => {
+      const t = window.__snp.getActiveTab();
+      return {
+        mode: t.mode,
+        name: t.name,
+        pvHidden: document.getElementById('previewPane').classList.contains('hidden'),
+        edHidden: document.getElementById('editorPane').classList.contains('hidden'),
+        text: window.__snp.getEditorText(),
+      };
+    })()`);
+    ok('SVG 默认按源码打开（编辑模式，不是图片）',
+      st.mode === 'edit' && st.pvHidden && !st.edHidden && String(st.text).includes('<svg'), JSON.stringify(st));
+
+    await ev(`window.__snp.commands.modePreview()`);
+    await sleep(280);
+    const pv = await ev(`(() => {
+      const box = document.getElementById('preview');
+      const img = box.querySelector('.svg-pv-img');
+      const cs = getComputedStyle(box);
+      const r = img ? img.getBoundingClientRect() : null;
+      return {
+        mode: window.__snp.getActiveTab().mode,
+        edHidden: document.getElementById('editorPane').classList.contains('hidden'),
+        pvHidden: document.getElementById('previewPane').classList.contains('hidden'),
+        isSvg: box.classList.contains('is-svg'),
+        hasImg: !!img,
+        src: img ? img.getAttribute('src') : '',
+        complete: img ? img.complete : false,
+        nw: img ? img.naturalWidth : 0,
+        nh: img ? img.naturalHeight : 0,
+        bg: cs.backgroundImage,
+        pad: cs.paddingLeft,
+        w: r ? Math.round(r.width) : 0,
+        boxW: box.clientWidth,
+      };
+    })()`);
+    ok('切到预览就渲染成图片（编辑面板收起，只留预览面）',
+      pv.mode === 'preview' && pv.edHidden && !pv.pvHidden && pv.hasImg, JSON.stringify(pv));
+    ok('图是从源码现造的 Blob（改了没保存也看得到；不是磁盘旧图）',
+      String(pv.src).startsWith('blob:'), String(pv.src).slice(0, 28));
+    ok('图真的解码出来了（120 × 60，说明 XML 合法）',
+      pv.complete && pv.nw === 120 && pv.nh === 60, JSON.stringify({ nw: pv.nw, nh: pv.nh }));
+    ok('透明区域铺棋盘底，且整面不留阅读栏的左右留白',
+      /linear-gradient/.test(pv.bg) && pv.pad === '0px', JSON.stringify({ bg: pv.bg, pad: pv.pad }));
+    ok('图按可用宽度收着，不撑破预览面',
+      pv.w > 0 && pv.w <= pv.boxW, JSON.stringify({ w: pv.w, boxW: pv.boxW }));
+    ok('预览面右上角留了「源码」入口（不用去记 Ctrl+2）',
+      await q('.svg-pv-back'), '');
+
+    /* 预览模式下内容被重载（外部改动 / setContent）：必须还是图。
+       走错分支（schedulePreview 直接调 renderPreview）就会变成带行号的只读源码，
+       用户看到的是「刚存一下预览就退回去了」。 */
+    await ev(`window.__snp.setContent('<svg xmlns="http://www.w3.org/2000/svg" width="140" height="70"><rect width="140" height="70" fill="#f97316"/></svg>')`);
+    await sleep(260);
+    const rel = await ev(`(() => {
+      const box = document.getElementById('preview');
+      const img = box.querySelector('.svg-pv-img');
+      return {
+        isSvg: box.classList.contains('is-svg'),
+        nw: img ? img.naturalWidth : 0,
+        code: !!box.querySelector('.codeview'),
+      };
+    })()`);
+    ok('预览模式下内容被重载，仍然显示图片（不掉回只读源码）',
+      rel.isSvg && rel.nw === 140 && !rel.code, JSON.stringify(rel));
+
+    await ev(`document.querySelector('.svg-pv-img').click()`);
+    const actual = await ev(`document.querySelector('.svg-pv-img').classList.contains('actual')`);
+    await ev(`document.querySelector('.svg-pv-img').click()`);
+    const fitBack = await ev(`document.querySelector('.svg-pv-img').classList.contains('actual')`);
+    ok('点图切「实际大小」，再点回「适应窗口」', actual === true && fitBack === false,
+      JSON.stringify({ actual, fitBack }));
+
+    await ev(`window.__snp.commands.modeEdit()`);
+    await sleep(220);
+    const back = await ev(`(() => {
+      const box = document.getElementById('preview');
+      return {
+        mode: window.__snp.getActiveTab().mode,
+        edHidden: document.getElementById('editorPane').classList.contains('hidden'),
+        pvHidden: document.getElementById('previewPane').classList.contains('hidden'),
+        isSvg: box.classList.contains('is-svg'),
+        url: box.__pvUrl || null,
+        hasImg: !!box.querySelector('.svg-pv-img'),
+      };
+    })()`);
+    ok('切回源码：编辑区回来、图片撤掉、Blob 一起释放',
+      back.mode === 'edit' && !back.edHidden && back.pvHidden
+        && !back.isSvg && back.url === null && !back.hasImg, JSON.stringify(back));
+
+    /* 从预览面里那颗「源码」按钮回去（用户真正会点的路），不是只调命令 */
+    await ev(`window.__snp.commands.modePreview()`);
+    await sleep(260);
+    await ev(`document.querySelector('.svg-pv-back').click()`);
+    await sleep(220);
+    const byBtn = await ev(`(() => ({
+      mode: window.__snp.getActiveTab().mode,
+      edHidden: document.getElementById('editorPane').classList.contains('hidden'),
+    }))()`);
+    ok('点预览图上的「源码」回到编辑模式', byBtn.mode === 'edit' && !byBtn.edHidden, JSON.stringify(byBtn));
+
+    /* 串味检查：SVG 和 .py 在语言表里同属 code，一条 lastMode['code']='preview'
+       会让下次开任何代码文件都先看到只读预览。这里用行为断言，不查存储。 */
+    await ev(`window.__snp.newTab('probe-guard.py', 'print(1)\\n', null)`);
+    await sleep(200);
+    const py = await ev(`(() => ({ mode: window.__snp.getActiveTab().mode, name: window.__snp.getActiveTab().name }))()`);
+    ok('SVG 的预览偏好不串给别的代码文件', py.mode === 'edit', JSON.stringify(py));
+  }
+
   // ---- 标签栏：当前标签要「一眼看得出」 ----
   // 以前只有字重 + 文字深浅，浅色下纸面与灰面只差 3 个色阶，用户看不出哪个是当前。
   {

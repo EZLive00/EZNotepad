@@ -23,6 +23,7 @@ import { splitFrontmatter, parseFrontmatter, inlineTags, allTags } from '../src/
 import { isTearoffLabel, leftTabbar, hitsRect, tabSeed } from '../src/js/tearoff.js';
 import { inBarBand, planDrop } from '../src/js/tabdrag.js';
 import { sizeText, hexDump, visibleEntries, crumbsOf, canBrowseArchive } from '../src/js/viewer.js';
+import { isSvgName } from '../src/js/svgpreview.js';
 
 const out = [];
 const eq = (name, got, want) => out.push({ name, ok: JSON.stringify(got) === JSON.stringify(want), got, want });
@@ -389,13 +390,41 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
   ok('Sticky Line 按语法折叠区间找括号，不自己数缩进',
     entry.includes('foldable') && plain.includes('class StickyLine')
       && plain.includes('foldable(st, line.from, line.to)'));
+  ok('Sticky 纯滚动触发（IDEA 式），不靠点击激活、无 target 状态机',
+    !plain.includes('addEventListener(\'pointerdown\'')
+    && !plain.includes('this.target =')
+    && plain.includes("addEventListener('scroll', this.onScroll")
+    && plain.includes('const chain = []'));
+  ok('Sticky 收整条祖先链，起始行滚出视野才钉（无长度阈值）',
+    plain.includes('chain.push(r)')
+    && plain.includes('startBlock.bottom < docY')
+    && plain.includes('chain.sort((a, b) => a.from - b.from)')
+    && !plain.includes('STICKY_TAIL_LINES')
+    && !plain.includes('sc.clientHeight'));
+  ok('Sticky 行可点击跳转（IDEA 的 click to navigate）',
+    plain.includes('jumpTo(e)')
+    && plain.includes('closest(\'[data-sn-pos]\')')
+    && plain.includes('EditorView.scrollIntoView(pos, { y: \'start\' })')
+    && css.includes('cursor: pointer'));
+  ok('Sticky 悬浮感走浮层规范：淡影 + 描边 + 底部圆角，纸面实底',
+    css.includes('box-shadow: var(--shadow-float)')
+    && css.includes('border: var(--bw) solid var(--line-strong)')
+    && css.includes('border-radius: 0 0 var(--r-1) var(--r-1)')
+    && css.includes('background: var(--bg-panel)'));
+  ok('换文档重算 Sticky（祖先链偏移已失效）',
+    plain.includes('this.sticky.schedule();')
+    && plain.includes('祖先链偏移已全部失效'));
   ok('Sticky Line 悬浮条涵盖行号栏并显示真实行号',
     css.includes('.sn-sticky-nums') && css.includes('--sn-sticky-gutter-w')
-      && plain.includes('num.textContent = String(n)')
+      && plain.includes('num.textContent = String(lineNo)')
       && theme.includes('&.cm-hasSticky .cm-content'));
   ok('Sticky Line 出现 / 消失时给正文让位并补偿 scrollTop',
     plain.includes('sc.scrollTop += h - this.height')
       && plain.includes('view.scrollDOM.scrollTop -= this.height'));
+  ok('Sticky 判据用实时 padding 解耦悬浮条状态，不掺 this.height / documentTop',
+    plain.includes('getComputedStyle(view.contentDOM).paddingTop')
+      && plain.includes('sc.scrollTop - pad + 1')
+      && !plain.includes('this.height + 1 - view.documentTop'));
   ok('折叠标记是自绘圆角 chevron，不再是尖角字形',
     plain.includes('foldMarkerDOM') && plain.includes("stroke-linecap', 'round'")
       && plain.includes("stroke-linejoin', 'round'") && !entry.includes('openText'));
@@ -1025,18 +1054,30 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
 
 /* ---------- 非 md 的「预览」= 同一个编辑器锁住输入 ----------
    用户的原话：除了 md，其他文件的预览只是不能编辑，不要改变显示形态
-   （滚动、行号都得是原来那套）。所以判据是「谁被显示出来」，不是 mode。 */
+   （滚动、行号都得是原来那套）。所以判据是「谁被显示出来」，不是 mode。
+   SVG 是唯一例外（它真有第二种形态：矢量图），所以这里的判据要额外带上
+   `!svgPreview` —— 否则改了 svgPreview 却没同步这条，等于把例外悄悄扩成全部。 */
 {
   const app = fs.readFileSync(new URL('../src/js/app.js', import.meta.url), 'utf8');
-  ok('非 md 的预览复用编辑器，不换成渲染视图',
-    app.includes("const inlinePreview = mode === 'preview' && kind !== 'md';")
+  ok('非 md 的预览复用编辑器，不换成渲染视图（SVG 除外）',
+    app.includes("const svgPreview = mode === 'preview' && isSvgName(t.name);")
+      && app.includes("const inlinePreview = mode === 'preview' && kind !== 'md' && !svgPreview;")
       && app.includes("const showEditor = mode !== 'preview' || inlinePreview;")
       && app.includes("const showPreview = !inlinePreview && (split || mode === 'preview');"));
   ok('只读标记在 load 之前设（load 会按 this.readOnly 重建 state）',
     /plain\.setReadOnly\(inlinePreview\);[\s\S]{0,900}?plain\.load\(/.test(app));
-  ok('视图形态由 viewKindOf 判：只有 md 的预览算渲染视图',
+  ok('视图形态由 viewKindOf 判：只有 md 与 SVG 的预览算渲染视图',
     app.includes("function viewKindOf(t = activeTab())")
-      && app.includes("if (t.mode === 'preview' && detectKind(t.name) === 'md') return 'preview';"));
+      && app.includes("if (t.mode === 'preview' && (detectKind(t.name) === 'md' || isSvgName(t.name))) return 'preview';"));
+  /* SVG 有三个入口会重画预览：切模式、输入/外部改动后的防抖刷新。走同一个
+     函数才能保证「源码」按钮与 Blob 的释放不会在某条路径上漏掉 */
+  const svgSrc = fs.readFileSync(new URL('../src/js/svgpreview.js', import.meta.url), 'utf8');
+  ok('SVG 预览的两个重画入口都走 paintSvgPreview',
+    app.includes('if (svgPreview) paintSvgPreview(t, el.preview);')
+      && app.includes('if (isSvgName(t.name)) paintSvgPreview(t, el.preview);')
+      && /function paintSvgPreview\(t, target\)[\s\S]{0,160}?onSource/.test(app));
+  ok('SVG 预览用 Blob 现造（改了没保存也能看，离线可测），不是 asset 读盘',
+    svgSrc.includes("new Blob([src], { type: 'image/svg+xml' })"));
   ok('大纲跟着视图走：只读预览按行号高亮，不去空的预览容器里找标题',
     /const view = viewKindOf\(t\);[\s\S]{0,1500}?plain\.lineAtViewportY/.test(app));
   ok('保存视图状态认只读预览（否则切走再回来跳回顶部）',
@@ -1542,6 +1583,47 @@ ok('7z 不能浏览（要走「问一句」）', !canBrowseArchive({ kind: 'arch
 ok('rar 不能浏览', !canBrowseArchive({ kind: 'archive', format: 'rar' }));
 ok('图片不是压缩包', !canBrowseArchive({ kind: 'image', format: 'zip' }));
 ok('没有探测结果时不能浏览', !canBrowseArchive(null));
+
+/* ---------- 查看器的边界：只内嵌「打开只为看」的两类 ----------
+   用户口径：音视频 / 字体 / 二进制不用内嵌，交系统程序（先提示再打开）。
+   这条边界是产品决定，落在一处 if 上，坏了不会有任何报错 —— 所以在这里钉住。
+   留着的两类各有理由：图片要即时的缩放与棋盘透明底；压缩包要「不落盘先看一眼」。 */
+{
+  const app = fs.readFileSync(new URL('../src/js/app.js', import.meta.url), 'utf8');
+  const viewerSrc = fs.readFileSync(new URL('../src/js/viewer.js', import.meta.url), 'utf8');
+  ok('音视频先问一句再交系统',
+    app.includes("if (kind === 'audio' || kind === 'video') return askSystemOpen(path, 'media').then(() => null);"));
+  ok('字体先问一句再交系统',
+    app.includes("if (kind === 'font') return askSystemOpen(path, 'font').then(() => null);"));
+  ok('PDF（哪怕是改过扩展名、靠魔数认出来的）也走 PDF 那条文案',
+    app.includes("if (kind === 'pdf') return askSystemOpen(path, 'pdf').then(() => null);"));
+  ok('其余非文本（二进制）先问一句，不建空查看器',
+    app.includes("if (info && !info.text) return askSystemOpen(path, 'binary').then(() => null);"));
+  ok('图片仍然进内置查看器',
+    app.includes("if (kind === 'image') return newViewerTab(info);"));
+  ok('压缩包仍是「能解就开、解不了先问」',
+    app.includes("return viewer.canBrowseArchive(info) ? newViewerTab(info) : askSystemOpen(path, 'archive').then(() => null);"));
+  ok('查看器里只剩图片与压缩包两条画法',
+    !/paintMedia|paintFont|paintBinary/.test(viewerSrc)
+      && viewerSrc.includes('function paintImage(') && viewerSrc.includes('function paintArchive('));
+  ok('把交系统当默认值的那一刻不存在（别把图片也顺手交出去）',
+    !app.includes("if (info && !info.text) return newViewerTab(info);"));
+  ok('三条新文案都进了源字典',
+    ["'本程序不内置音视频播放器。'", "'本程序不内置字体预览。'", "'本程序不显示二进制文件的内容。'"]
+      .every((k) => fs.readFileSync('src/js/i18n-dict-src.js', 'utf8').includes(k)));
+}
+
+/* SVG 的双身份判定（「源码 ↔ 图片」靠它分流）。
+   ⛔ 不能用 detectKind/kind 判：svg 和 xml 同属语言表里那一条，kind 都是 code，
+   拿 kind 判会把每个 .xml 都当 SVG 渲染成图。 */
+ok('小写 .svg 认得出', isSvgName('a.svg'));
+ok('大写 .SVG 也认得出', isSvgName('LOGO.SVG'));
+ok('带点带空格的文件名', isSvgName('my icon.v2.svg'));
+ok('xml 不是 svg', !isSvgName('a.xml'));
+ok('.svgz 不是 .svg（压缩过的要另走一条路）', !isSvgName('a.svgz'));
+ok('svg 在中间不算', !isSvgName('a.svg.bak'));
+ok('没有文件名', !isSvgName(''));
+ok('null 不炸', !isSvgName(null));
 
 /* ---------- 汇总 ---------- */
 const fail = out.filter((r) => !r.ok);

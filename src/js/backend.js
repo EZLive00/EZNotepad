@@ -99,9 +99,6 @@ export const readFileBase64 = (path, maxBytes = 4 * 1024 * 1024) =>
 /* ---- 非文本文件的查看器 ---- */
 /** 认类型：读文件头 + 扩展名兜底，返回 { kind, format, mime, size, text, svg } */
 export const probeFile = (path) => invoke('probe_file', { path });
-/** 取一段原始字节（十六进制视图用），返回 base64 */
-export const readBytesB64 = (path, offset = 0, len = 64 * 1024) =>
-  invoke('read_bytes_b64', { path, offset, len });
 /** 列出压缩包条目（zip / tar / tar.gz），不往磁盘解压 */
 export const archiveList = (path) => invoke('archive_list', { path });
 /** 从压缩包里抽一个条目，返回 { kind, text, b64, size, truncated } */

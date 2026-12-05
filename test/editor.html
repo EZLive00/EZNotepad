@@ -124,37 +124,118 @@
         !!ges && ges.display === 'flex' && ges.alignItems === 'center',
         ges && [ges.display, ges.alignItems, ges.justifyContent]));
 
-      /* ---- 2.7 Sticky Line：滚进括号内部，起始行钉在顶部且带真实行号 ---- */
-      const stickyLines = ['function outer() {'];
-      for (let i = 0; i < 40; i++) stickyLines.push(`  const v${i} = ${i};`);
-      stickyLines.push('  return 0;', '}');
+      /* ---- 2.7 Sticky Line：IDEA 式祖先链（滚动触发 + 点击跳转） ----
+         对齐 IDEA 2024.1 的 Sticky Lines：滚动时钉住祖先声明的起始行，
+         起始行滚出视野才显示；点某条 sticky 行跳到那个声明。 */
+      const stickyLines = [
+        'function outer() {',
+        '  function middle() {',
+        '    function inner() {',
+      ];
+      for (let i = 0; i < 90; i++) stickyLines.push(`      const v${i} = ${i};`);
+      stickyLines.push('    }', '  }', '}');
       plain.load(stickyLines.join('\n'), 'js');
       await tick();
-      plain.scrollTop = 500;
-      await tick();
-      await tick();
       const sticky = q('.sn-sticky');
-      R.push(ok('滚进函数内部出现 Sticky Line', !!sticky && sticky.classList.contains('on')));
-      const stickyNums = qa('.sn-sticky-nums > div').map((e) => e.textContent.trim());
+      const stickySc = plain.view.scrollDOM;
+      /* 顶部：起始行都看得见 → 不钉 */
+      plain.scrollTop = 0;
+      await tick(); await tick();
+      R.push(ok('起始行在视野里时不钉（纯滚动即可，无需点击）',
+        !sticky.classList.contains('on')));
+      /* 滚进最内层：三层祖先链从外到内，带真实行号 */
+      plain.scrollTop = 900;
+      await tick(); await tick();
+      R.push(ok('滚进嵌套函数内部自动出现 Sticky Line', sticky.classList.contains('on')));
       const stickyCode = qa('.sn-sticky-code > div').map((e) => e.textContent.trim());
-      R.push(ok('Sticky Line 显示真实行号', stickyNums.includes('1'), stickyNums));
-      R.push(ok('Sticky Line 显示起始括号行',
-        stickyCode.some((t) => t.includes('function outer')), stickyCode));
+      const stickyNums = qa('.sn-sticky-nums > div').map((e) => e.textContent.trim());
+      R.push(ok('Sticky 显示祖先链且从外到内',
+        stickyCode.length === 3
+        && stickyCode[0].includes('function outer')
+        && stickyCode[1].includes('function middle')
+        && stickyCode[2].includes('function inner'), stickyCode));
+      R.push(ok('Sticky 每行带真实行号',
+        JSON.stringify(stickyNums) === JSON.stringify(['1', '2', '3']), stickyNums));
       const stickyNumW = q('.sn-sticky-nums')?.getBoundingClientRect().width || 0;
       const realGutterW = q('.cm-gutters')?.getBoundingClientRect().width || 0;
-      R.push(ok('Sticky Line 左栏盖住行号栏（两栏等宽）',
+      R.push(ok('Sticky 左栏盖住行号栏（两栏等宽）',
         Math.abs(stickyNumW - realGutterW) < 2, { stickyNumW, realGutterW }));
-      const stickyBg = sticky ? getComputedStyle(sticky).backgroundColor : '';
-      R.push(eq('Sticky Line 是不透明纸面底', stickyBg, panelBg));
+      const stickyCs = sticky ? getComputedStyle(sticky) : null;
+      R.push(eq('Sticky 是不透明纸面底', stickyCs.backgroundColor, panelBg));
+      R.push(ok('Sticky 有淡影 + 描边的悬浮感',
+        stickyCs.boxShadow !== 'none' && stickyCs.borderBottomWidth !== '0px',
+        { shadow: stickyCs.boxShadow, border: stickyCs.borderBottomWidth }));
       const stickyH = sticky ? sticky.getBoundingClientRect().height : 0;
       const contentPt = parseFloat(getComputedStyle(q('.cm-content')).paddingTop);
-      R.push(ok('Sticky Line 的高度已让位给正文，不盖字',
+      R.push(ok('Sticky 的高度已让位给正文，不盖字',
         contentPt >= 14 + stickyH - 1, { contentPt, stickyH }));
-      plain.scrollTop = 0;
+      /* 点最外层那条 → 光标跳到 outer 声明行 */
+      const outerRow = qa('.sn-sticky-code > div')[0];
+      R.push(ok('Sticky 行带跳转坐标', outerRow?.hasAttribute('data-sn-pos') === true));
+      outerRow.click();
+      await tick(); await tick();
+      R.push(ok('点击 Sticky 行跳到对应声明',
+        plain.view.state.doc.lineAt(plain.selection.from).text.includes('function outer')
+        && plain.selection.from === Number(outerRow.getAttribute('data-sn-pos')),
+        { from: plain.selection.from }));
+      R.push(ok('跳回起始行后 Sticky 自动消失', !sticky.classList.contains('on')));
+      /* 短块：滚到底起始行仍在视野 → 不钉（不需要长度阈值） */
+      plain.load(['function small() {', '  return 1;', '}'].join('\n'), 'js');
       await tick();
+      plain.scrollTop = 100;
+      await tick(); await tick();
+      R.push(ok('短块起始行始终可见，不钉（无长度阈值）',
+        !sticky.classList.contains('on')));
+
+      /* ---- 2.8 Sticky 不闪烁：Python 嵌套函数的折叠区间边界 ----
+         回归：判据一旦掺入 this.height 或 view.documentTop（缓存 padding），
+         show→判成出区间→hide→判成在区间→show，每帧翻转一次，
+         悬浮条和行号栏一起闪。逐位置静观多帧，状态必须不变。 */
+      const pyNested = [
+        'import os', '',
+        'def outer():',
+        '    x = 1',
+        '    def middle():',
+        '        y = 2',
+        '        def inner():',
+        '            z = 3',
+        '            return z',
+        '        return inner()',
+        '    return middle()',
+        '',
+        'def top2():',
+        '    a = 1',
+        '    return a',
+        '',
+        'for i in range(3):',
+        '    print(i)',
+        '',
+        'class C:',
+        '    def m(self):',
+        '        return 1',
+        '',
+        'x = outer()',
+      ].join('\n');
+      plain.load(pyNested, 'py');
       await tick();
-      R.push(ok('滚回起始行后 Sticky Line 消失',
-        !sticky || !sticky.classList.contains('on')));
+      const stickyEl = q('.sn-sticky');
+      /* 纯滚动触发：每个位置静观多帧，on / 高度 / scrollTop 必须稳定。
+         判据若掺入 this.height 或 view.documentTop（缓存 padding）就会震荡。 */
+      const flickers = [];
+      for (let y = 0; y <= 600; y += 6) {
+        stickySc.scrollTop = y;
+        await tick();
+        const seen = new Set();
+        for (let k = 0; k < 6; k++) {
+          await tick();
+          seen.add([Math.round(stickySc.scrollTop),
+            stickyEl.classList.contains('on') ? 1 : 0,
+            stickyEl.style.getPropertyValue('--sn-sticky-h')].join('/'));
+        }
+        if (seen.size > 1) flickers.push({ y, seen: [...seen] });
+      }
+      R.push(ok('Python 嵌套函数滚动时 Sticky 不反复 show/hide 闪烁',
+        flickers.length === 0, flickers.slice(0, 3)));
 
       /* 后面的用例都按 src 的偏移写死，测完折叠标记要把文档放回去 */
       plain.load(src, 'js');

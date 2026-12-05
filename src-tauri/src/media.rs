@@ -10,7 +10,7 @@ use crate::error::AppError;
 use crate::{b64_encode, decode_bytes};
 use serde::Serialize;
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -327,23 +327,6 @@ pub fn probe_file(path: String) -> Result<FileProbe, AppError> {
         text,
         svg,
     })
-}
-
-/// 取文件的一段原始字节（十六进制视图、图片兜底都用它）。
-/// 走 base64 是因为事件/返回值都是 JSON，裸字节数组会膨胀三四倍。
-#[tauri::command]
-pub fn read_bytes_b64(path: String, offset: Option<u64>, len: Option<usize>) -> Result<String, AppError> {
-    let p = PathBuf::from(&path);
-    let mut f = File::open(&p).map_err(|e| AppError::detail("io.read", e))?;
-    let off = offset.unwrap_or(0);
-    if off > 0 {
-        f.seek(SeekFrom::Start(off)).map_err(|e| AppError::detail("io.read", e))?;
-    }
-    let want = len.unwrap_or(HEX_CAP as usize).min(1024 * 1024);
-    let mut buf = vec![0u8; want];
-    let got = f.read(&mut buf).map_err(|e| AppError::detail("io.read", e))?;
-    buf.truncate(got);
-    Ok(b64_encode(&buf))
 }
 
 /* ---------------- 压缩包 ---------------- */
