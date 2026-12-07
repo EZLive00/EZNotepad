@@ -5919,7 +5919,9 @@ function bindEvents() {
         ]),
 
         { head: tt('文字') },
-        { bar: true, row: [
+        /* 每一行参数都带一个左侧 lead —— 从「样式」这行开始，菜单的读法就是
+           「标题 → 这一行管什么 → 控件」，缺一个 lead 就等于突然从标题跳到按钮 */
+        { lead: tt('样式'), bar: true, row: [
           { label: tt('加粗'), hint: tt('加粗'), icon: 'bold', iconOnly: true, shortcut: 'Ctrl+B', action: () => commands.bold() },
           { label: tt('斜体'), hint: tt('斜体'), icon: 'italic', iconOnly: true, shortcut: 'Ctrl+I', action: () => commands.italic() },
           { label: tt('删除线'), hint: tt('删除线'), icon: 'strikethrough', iconOnly: true, shortcut: 'Ctrl+Shift+X', action: () => commands.strike() },
@@ -5970,7 +5972,9 @@ function bindEvents() {
         ] },
 
         { head: tt('段落') },
-        { seg: true, row: [
+        /* 「级别」而不是「标题」：这一行管的是块类型（正文 / H1–H3），
+           跟下面「插入·标题 1」那种「插一个标题」不是一回事 */
+        { lead: tt('级别'), seg: true, row: [
           { label: tt('正文'), checked: () => headingLevel() === 0, action: () => commands.body() },
           { label: 'H1', checked: () => headingLevel() === 1, action: () => commands.h1() },
           { label: 'H2', checked: () => headingLevel() === 2, action: () => commands.h2() },

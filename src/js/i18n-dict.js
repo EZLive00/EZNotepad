@@ -859,6 +859,8 @@ export const DICT = {
   '图片右对齐': ['圖片右對齊', 'Align image right', '画像を右揃え', '이미지 오른쪽 정렬', 'Aligner l\'image à droite', 'Bild rechtsbündig', 'Alinear la imagen a la derecha', 'Alinhar a imagem à direita'],
   '回到普通的行内图片': ['回到普通的行內圖片', 'Back to a normal inline image', '通常のインライン画像に戻す', '일반 인라인 이미지로 되돌리기', 'Revenir à une image en ligne normale', 'Zurück zu einem normalen Inline-Bild', 'Volver a una imagen en línea normal', 'Voltar a uma imagem em linha normal'],
   '提示块': ['提示塊', 'Callout', 'コールアウト', '콜아웃', 'Encadré', 'Hinweisblock', 'Aviso', 'Aviso'],
+  '样式': ['樣式', 'Style', 'スタイル', '스타일', 'Style', 'Stil', 'Estilo', 'Estilo'],
+  '级别': ['級別', 'Level', 'レベル', '수준', 'Niveau', 'Ebene', 'Nivel', 'Nível'],
   '自定义字号': ['自定義字號', 'Custom size', 'サイズを指定', '크기 직접 지정', 'Taille personnalisée', 'Eigene Größe', 'Tamaño personalizado', 'Tamanho personalizado'],
   '减小字号': ['減小字號', 'Decrease size', 'サイズを小さく', '크기 줄이기', 'Réduire la taille', 'Schrift verkleinern', 'Reducir el tamaño', 'Diminuir o tamanho'],
   '增大字号': ['增大字號', 'Increase size', 'サイズを大きく', '크기 키우기', 'Agrandir la taille', 'Schrift vergrößern', 'Aumentar el tamaño', 'Aumentar o tamanho'],

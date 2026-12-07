@@ -866,6 +866,8 @@ export const SRC = {
 
   /* ---- 字号步进器 + 提示块改名（2026-12-07） ---- */
   '提示块': ["Callout", "コールアウト", "콜아웃", "Encadré", "Hinweisblock", "Aviso", "Aviso"],
+  '样式': ["Style", "スタイル", "스타일", "Style", "Stil", "Estilo", "Estilo"],
+  '级别': ["Level", "レベル", "수준", "Niveau", "Ebene", "Nivel", "Nível"],
   '自定义字号': ["Custom size", "サイズを指定", "크기 직접 지정", "Taille personnalisée", "Eigene Größe", "Tamaño personalizado", "Tamanho personalizado"],
   '减小字号': ["Decrease size", "サイズを小さく", "크기 줄이기", "Réduire la taille", "Schrift verkleinern", "Reducir el tamaño", "Diminuir o tamanho"],
   '增大字号': ["Increase size", "サイズを大きく", "크기 키우기", "Agrandir la taille", "Schrift vergrößern", "Aumentar el tamaño", "Aumentar o tamanho"],

@@ -166,9 +166,9 @@ ok('分组标题是 文字 / 段落 / 表格', JSON.stringify(m.heads) === JSON.
 /* 单元格里也能改颜色 / 字号（存进 md 仍然是 span，表格序列化走 inlineToMd） */
 ok('表格里也有颜色 / 字号两行（单元格内的行内格式）',
   m.leads.includes('颜色') && m.leads.includes('字号'), JSON.stringify(m.leads));
-/* 去掉文字格式那三行（颜色 / 字号 / 列表）之后，表格组本身还是
+/* 去掉文字格式那五行（样式 / 颜色 / 字号 / 级别 / 列表）之后，表格组本身还是
    插入 / 对齐 / 删除 + 换行 */
-const tblLeads = m.leads.filter((l) => !['颜色', '字号', '列表'].includes(l));
+const tblLeads = m.leads.filter((l) => !['样式', '颜色', '字号', '级别', '列表'].includes(l));
 ok('表格组是 插入 / 对齐 / 删除 三行小按钮，末尾跟一行换行开关',
   JSON.stringify(tblLeads) === JSON.stringify(['插入', '对齐', '删除', '换行']), JSON.stringify(m.leads));
 ok('删除行三个按钮带 danger 样式', m.dangerPills === 3, `${m.dangerPills} 个`);
@@ -271,6 +271,11 @@ ok('正文右键没有表格组，插入组回来了',
 ok('正文的对齐是「这一段」，不是表格的「本列」',
   m && m.arias.includes('这一段居中') && !m.arias.some((a) => /^本列/.test(a || '')),
   m ? JSON.stringify(m.arias.filter((a) => /对齐|居中/.test(a || ''))) : '-');
+/* 每一行参数都要有自己的 lead —— 少了它，菜单就从「标题 → 行名 → 控件」
+   退化成「标题 → 一墙按钮」（2.2.1 用户报的就是文字组、段落组首行没标题） */
+ok('每一行参数都有 lead（样式 / 颜色 / 字号 / 级别 / 对齐 / 列表 / 提示块）',
+  m && ['样式', '颜色', '字号', '级别', '对齐', '列表', '提示块'].every((x) => m.leads.includes(x)),
+  m ? JSON.stringify(m.leads) : '-');
 await escClose();
 
 /* ---------- 汇总 ---------- */

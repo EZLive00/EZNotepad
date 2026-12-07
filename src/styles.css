@@ -2202,9 +2202,11 @@ body[data-theme="dark"] .ctx-pill.on {
 .ctx-pill.danger:hover:not(:disabled) { background: var(--danger-solid); color: var(--danger-fg); }
 .ctx-pill:disabled { opacity: .34; }
 
-/* 左侧标签：和行内控件同一条基线，36px 定宽让上下几行的控件起点对齐 */
+/* 左侧标签：和行内控件同一条基线，定宽让上下几行的控件起点对齐。
+   宽度按最长的三字（提示块）留足、右侧再让出 8px —— 三字刚好撑满 36px 时
+   会和后面的控件贴在一起，读成一个词（「提示块普通」） */
 .ctx-lead {
-  flex: none; width: 36px; padding: 0;
+  flex: none; width: 48px; padding: 0 8px 0 0; box-sizing: border-box;
   font-size: var(--fs-1); color: var(--fg-faint); white-space: nowrap;
   letter-spacing: .02em;
 }
@@ -2253,8 +2255,10 @@ body[data-theme="dark"] .ctx-pill[data-sw="1"].on .ctx-sw {
 
 /* 分段控件：正文 / H1 / H2 / H3、提示块的五种、换行开关 —— 一群互斥选项。
    连体（共用一圈描边、项与项之间没有分隔线）比并排几个独立按钮更像
-   「一组参数」，选中项浮起，是 macOS / Figma 分段控件的那套感官 */
-.ctx-row-seg { gap: 0; }
+   「一组参数」，选中项浮起，是 macOS / Figma 分段控件的那套感官。
+   ⛔ 这里的 gap 是**行级**的（lead 与分段槽之间），不是槽内项间距 —— 槽内
+   项挨着是本意，写成 gap:0 会把「提示块」三个字怼到槽边上 */
+.ctx-row-seg { gap: 6px; }
 .ctx-seg {
   display: inline-flex; flex: none;
   padding: 1px; border-radius: 6px; background: var(--bg-chip);
