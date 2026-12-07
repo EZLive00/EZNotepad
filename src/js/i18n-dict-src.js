@@ -326,6 +326,7 @@ export const SRC = {
   '按 Enter 在此插入一行': ["Press Enter to insert a line here", "ここで Enter を押すと行を挿入", "여기서 Enter를 눌러 줄 삽입", "Appuyez sur Entrée pour insérer une ligne ici", "Enter drücken, um hier eine Zeile einzufügen", "Pulsa Enter para insertar una línea aquí", "Pressione Enter para inserir uma linha aqui"],
   '转换这一块': ["Convert Block", "このブロックを変換", "이 블록 변환", "Convertir ce bloc", "Block umwandeln", "Convertir este bloque", "Converter este bloco"],
   '删除这一块': ["Delete This Block", "このブロックを削除", "이 블록 삭제", "Supprimer ce bloc", "Diesen Block löschen", "Eliminar este bloque", "Excluir este bloco"],
+  '删除块': ["Delete Block", "ブロックを削除", "블록 삭제", "Supprimer le bloc", "Block löschen", "Eliminar el bloque", "Excluir o bloco"],
   '还原': ["Restore", "元に戻す", "복원", "Restaurer", "Wiederherstellen", "Restaurar", "Restaurar"],
   '最大化': ["Maximize", "最大化", "최대화", "Agrandir", "Maximieren", "Maximizar", "Maximizar"],
   '当前文件类型不支持该模式': ["This file type does not support that mode", "このファイル形式ではそのモードを使えません", "이 파일 형식은 해당 모드를 지원하지 않습니다", "Ce type de fichier ne prend pas en charge ce mode", "Dieser Dateityp unterstützt diesen Modus nicht", "Este tipo de archivo no admite ese modo", "Este tipo de arquivo não suporta esse modo"],

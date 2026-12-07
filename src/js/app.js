@@ -6008,10 +6008,6 @@ function bindEvents() {
             { label: tt('危险'), hint: tt('危险提示块'), checked: () => bqCallout() === 'danger', action: () => commands.calloutDanger() },
             { label: tt('成功'), hint: tt('成功提示块'), checked: () => bqCallout() === 'success', action: () => commands.calloutSuccess() },
           ] },
-          /* 块级删除：引用整组一起删；表格里已有「整表」项，不重复摆。
-             左右各拉一条线 —— 破坏性动作不该和普通格式混在一段里 */
-          { sep: true },
-          { label: tt('删除这一块'), danger: true, action: () => commands.deleteBlock() },
         ]),
       ];
       if (tbl) {
@@ -6054,6 +6050,12 @@ function bindEvents() {
           { label: tt('自动换行'), hint: tt('长行折到下一行显示'), checked: () => settings.wrap !== false, action: () => commands.setWrap(true) },
           { label: tt('不换行'), hint: tt('长行不折行，横向滚动查看'), checked: () => settings.wrap === false, action: () => commands.setWrap(false) },
         ] },
+        /* 块级删除压到最底下：破坏性动作不和格式混在一段里（macOS 的
+           「移到废纸篓」也在末位）。表格里已有「删除·整表」，同一个动作不重复摆 */
+        ...(tbl ? [] : [
+          { sep: true },
+          { label: tt('删除块'), danger: true, action: () => commands.deleteBlock() },
+        ]),
       );
       contextMenu(e.clientX, e.clientY, items);
     }

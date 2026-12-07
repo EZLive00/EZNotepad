@@ -98,6 +98,7 @@ const menu = () => ev(`(() => {
     pills: m.querySelectorAll('.ctx-pill').length,
     dangerPills: m.querySelectorAll('.ctx-pill.danger').length,
     items: m.querySelectorAll('.ctx-item').length,
+    itemLabels: [...m.querySelectorAll('.ctx-item .ctx-label')].map((x) => x.textContent),
     onPills: m.querySelectorAll('.ctx-pill.on').length,
     h: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right,
     vh: window.innerHeight, vw: window.innerWidth,
@@ -276,6 +277,11 @@ ok('正文的对齐是「这一段」，不是表格的「本列」',
 ok('每一行参数都有 lead（样式 / 颜色 / 字号 / 级别 / 对齐 / 列表 / 提示块）',
   m && ['样式', '颜色', '字号', '级别', '对齐', '列表', '提示块'].every((x) => m.leads.includes(x)),
   m ? JSON.stringify(m.leads) : '-');
+/* 破坏性动作独立压在菜单最底（macOS 的「移到废纸篓」也在末位）：
+   它不该混进格式组，也不该占一个 lead 位 —— 那是参数行的语法 */
+ok('「删除块」独立压在菜单最底',
+  m && m.itemLabels[m.itemLabels.length - 1] === '删除块' && !m.leads.includes('删除'),
+  m ? JSON.stringify(m.itemLabels.slice(-2)) : '-');
 await escClose();
 
 /* ---------- 汇总 ---------- */

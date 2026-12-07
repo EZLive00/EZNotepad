@@ -960,9 +960,10 @@ try {
       return 1;
     })()`);
     const ctxLabels = await ev(`[...document.querySelectorAll('.ctx-menu .ctx-label')].map(e => e.textContent)`);
-    ok('所见即所得右键也有「删除这一块」', ctxLabels.includes('删除这一块'),
+    ok('所见即所得右键也有「删除块」，且压在最底',
+      ctxLabels.includes('删除块') && ctxLabels[ctxLabels.length - 1] === '删除块',
       JSON.stringify(ctxLabels.slice(-4)));
-    await ev(`(() => { const b = [...document.querySelectorAll('.ctx-menu .ctx-item')].find(e => e.textContent.includes('删除这一块')); if (b) b.click(); return 1; })()`);
+    await ev(`(() => { const b = [...document.querySelectorAll('.ctx-menu .ctx-item')].find(e => e.textContent.includes('删除块')); if (b) b.click(); return 1; })()`);
     const afterCtx = await ev(`window.__snp.editor.toMarkdown()`);
     ok('右键从续行删除仍是块级',
       !/第一行|第二行|第三行/.test(afterCtx) && afterCtx.includes('尾段'), JSON.stringify(afterCtx));
