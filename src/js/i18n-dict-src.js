@@ -268,6 +268,7 @@ export const SRC = {
   '段落': ["Paragraph", "段落", "문단", "Paragraphe", "Absatz", "Párrafo", "Parágrafo"],
   '无序列表': ["Bullet List", "箇条書き", "글머리 기호 목록", "Liste à puces", "Aufzählung", "Lista con viñetas", "Lista com marcadores"],
   '有序列表': ["Numbered List", "番号付きリスト", "번호 목록", "Liste numérotée", "Nummerierte Liste", "Lista numerada", "Lista numerada"],
+  '列表': ["List", "リスト", "목록", "Liste", "Liste", "Lista", "Lista"],
   '任务列表': ["Task List", "タスクリスト", "할 일 목록", "Liste de tâches", "Aufgabenliste", "Lista de tareas", "Lista de tarefas"],
   '引用': ["Quote", "引用", "인용", "Citation", "Zitat", "Cita", "Citação"],
   '信息提示块': ["Info Callout", "情報ブロック", "정보 블록", "Encadré d'information", "Info-Hinweisblock", "Aviso informativo", "Bloco de informação"],
@@ -862,4 +863,11 @@ export const SRC = {
   '图片居中': ["Center image", "画像を中央揃え", "이미지 가운데 정렬", "Centrer l\'image", "Bild zentrieren", "Centrar la imagen", "Centralizar a imagem"],
   '图片右对齐': ["Align image right", "画像を右揃え", "이미지 오른쪽 정렬", "Aligner l\'image à droite", "Bild rechtsbündig", "Alinear la imagen a la derecha", "Alinhar a imagem à direita"],
   '回到普通的行内图片': ["Back to a normal inline image", "通常のインライン画像に戻す", "일반 인라인 이미지로 되돌리기", "Revenir à une image en ligne normale", "Zurück zu einem normalen Inline-Bild", "Volver a una imagen en línea normal", "Voltar a uma imagem em linha normal"],
+
+  /* ---- 字号步进器 + 提示块改名（2026-12-07） ---- */
+  '提示块': ["Callout", "コールアウト", "콜아웃", "Encadré", "Hinweisblock", "Aviso", "Aviso"],
+  '自定义字号': ["Custom size", "サイズを指定", "크기 직접 지정", "Taille personnalisée", "Eigene Größe", "Tamaño personalizado", "Tamanho personalizado"],
+  '减小字号': ["Decrease size", "サイズを小さく", "크기 줄이기", "Réduire la taille", "Schrift verkleinern", "Reducir el tamaño", "Diminuir o tamanho"],
+  '增大字号': ["Increase size", "サイズを大きく", "크기 키우기", "Agrandir la taille", "Schrift vergrößern", "Aumentar el tamaño", "Aumentar o tamanho"],
+  '输入 {min}–{max} 的数字，留空恢复正文': ["Enter {min}–{max} px; empty goes back to body size", "{min}–{max} の数値を入力（空欄で本文サイズ）", "{min}–{max} 사이의 숫자 입력 (비우면 본문 크기)", "Saisissez {min}–{max} px ; vide = taille du texte", "{min}–{max} eingeben; leer = Textgröße", "Escribe {min}–{max} px; vacío = tamaño del texto", "Digite {min}–{max} px; vazio = tamanho do texto"],
 };

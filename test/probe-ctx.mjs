@@ -92,7 +92,7 @@ const menu = () => ev(`(() => {
   if (!m) return null;
   const r = m.getBoundingClientRect();
   return {
-    heads: [...m.querySelectorAll('.am-head')].map((h) => h.textContent),
+    heads: [...m.querySelectorAll('.ctx-head')].map((h) => h.textContent),
     leads: [...m.querySelectorAll('.ctx-lead')].map((l) => l.textContent),
     arias: [...m.querySelectorAll('.ctx-pill')].map((p) => p.getAttribute('aria-label')),
     pills: m.querySelectorAll('.ctx-pill').length,
@@ -166,8 +166,9 @@ ok('分组标题是 文字 / 段落 / 表格', JSON.stringify(m.heads) === JSON.
 /* 单元格里也能改颜色 / 字号（存进 md 仍然是 span，表格序列化走 inlineToMd） */
 ok('表格里也有颜色 / 字号两行（单元格内的行内格式）',
   m.leads.includes('颜色') && m.leads.includes('字号'), JSON.stringify(m.leads));
-/* 去掉这两行之后，表格组本身还是 插入 / 对齐 / 删除 + 换行 */
-const tblLeads = m.leads.filter((l) => l !== '颜色' && l !== '字号');
+/* 去掉文字格式那三行（颜色 / 字号 / 列表）之后，表格组本身还是
+   插入 / 对齐 / 删除 + 换行 */
+const tblLeads = m.leads.filter((l) => !['颜色', '字号', '列表'].includes(l));
 ok('表格组是 插入 / 对齐 / 删除 三行小按钮，末尾跟一行换行开关',
   JSON.stringify(tblLeads) === JSON.stringify(['插入', '对齐', '删除', '换行']), JSON.stringify(m.leads));
 ok('删除行三个按钮带 danger 样式', m.dangerPills === 3, `${m.dangerPills} 个`);

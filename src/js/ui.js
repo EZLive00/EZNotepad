@@ -156,6 +156,72 @@ export function contextMenu(x, y, items, { stayOnScroll = false } = {}) {
     return b;
   };
 
+  /**
+   * 数字步进器：− [17] ＋。给「预设之外的值」用 —— 四档字号是快选，
+   * 17px 这种不在档上的就敲进来。
+   * 提交时机只有 Enter 与点 ±：失焦不提交（点菜单外面多半是想关掉，
+   * 这时偷偷改格式最讨人厌），Esc 交给菜单自己的键盘处理去关。
+   * 值在提交前夹到 [min, max]，越界的东西不进 DOM，也不进文件。
+   */
+  const mkStepper = (s) => {
+    const box = document.createElement('span');
+    box.className = 'ctx-step';
+    const clamp = (n) => Math.min(s.max, Math.max(s.min, Math.round(n)));
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'ctx-step-i';
+    input.inputMode = 'numeric';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.value = s.value ? String(s.value) : '';
+    input.placeholder = s.placeholder || '';
+    input.title = s.hint || '';
+    if (s.aria) input.setAttribute('aria-label', s.aria);
+    const commit = (raw) => {
+      const digits = String(raw == null ? '' : raw).replace(/[^\d]/g, '');
+      // 空着 = 回到正文大小；数字就夹进来。两条都只走 onCommit 一条路
+      if (!digits) { input.value = ''; s.onCommit(0); return; }
+      const v = clamp(Number(digits));
+      input.value = String(v);
+      s.onCommit(v);
+    };
+    const bump = (d) => {
+      const cur = Number(String(input.value).replace(/[^\d]/g, '')) || s.base || s.min;
+      const v = clamp(cur + d);
+      input.value = String(v);
+      s.onCommit(v);
+    };
+    const mkSide = (d, icon, label) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ctx-step-b';
+      b.title = label;
+      b.setAttribute('aria-label', label);
+      b.innerHTML = iconHTML(icon);
+      // 保住输入框的焦点（连带保住编辑区里那份选区）
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.onclick = () => bump(d);
+      return b;
+    };
+    box.appendChild(mkSide(-1, 'minus', s.decLabel || '−'));
+    box.appendChild(input);
+    box.appendChild(mkSide(1, 'plus', s.incLabel || '+'));
+    // 点进去就全选：想改成 20 直接敲，不用先删掉原来的 17。
+    // 真鼠标点进来时浏览器会把光标落回点击位置（覆盖掉 focus 里的全选），
+    // 所以 click 里再选一次 —— 这个框只有一两位数字，全选永远是对的
+    input.addEventListener('focus', () => input.select());
+    input.addEventListener('click', () => input.select());
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commit(input.value); return; }
+      // ↑↓ 与 -/+ 都当步进：手不离键盘也能调，比去点按钮快
+      if (e.key === 'ArrowUp') { e.preventDefault(); bump(1); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); bump(-1); return; }
+      if (e.key === '-' || e.key === '_') { e.preventDefault(); bump(-1); return; }
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); bump(1); return; }
+    });
+    return box;
+  };
+
   items.forEach((it) => {
     if (it.sep) {
       const s = document.createElement('div');
@@ -167,27 +233,41 @@ export function contextMenu(x, y, items, { stayOnScroll = false } = {}) {
     // 分组小标题：和主菜单共用一套样式，长菜单才有「段落感」
     if (it.head) {
       const h = document.createElement('div');
-      h.className = 'am-head';
+      h.className = 'ctx-head';
       h.textContent = it.head;
       menu.appendChild(h);
       return;
     }
 
-    // 一行多个：成组的动作（加粗/斜体/…、增删行列、对齐）横排，
+    // 一行多个：成组的动作（加粗/斜体/…、对齐、色板、档位）横排，
     // 比竖着排省掉一大半高度，也不会让人以为它们各管一摊
     if (Array.isArray(it.row)) {
       const wrap = document.createElement('div');
-      /* tight：这一行的药丸按内容宽度排（色板、字号档）。默认的 flex:1 会把
-         九个色点均分成九根长条，色块本身就没法看了 */
-      wrap.className = 'ctx-row' + (it.tight ? ' ctx-row-tight' : '');
+      /* 四种行型，视觉语言不同，不能都用「均分铺满」那一套：
+         bar 图标工具条（28px 见方紧排）、sw 色板（圆点不套方框）、
+         num 数字档位（等宽）、其余是文字按钮。均分只在文字行里有意义 */
+      wrap.className = 'ctx-row'
+        + (it.bar ? ' ctx-row-bar' : '')
+        + (it.sw ? ' ctx-row-sw' : '')
+        + (it.num ? ' ctx-row-num' : '')
+        + (it.seg ? ' ctx-row-seg' : '');
       if (it.lead) {
         const l = document.createElement('span');
         l.className = 'ctx-lead';
         l.textContent = it.lead;
         wrap.appendChild(l);
       }
+      /* 分段控件：互斥选项包进一个连体容器，比并排几个独立按钮更像「一组参数」 */
+      let host = wrap;
+      if (it.seg) {
+        host = document.createElement('div');
+        host.className = 'ctx-seg';
+        wrap.appendChild(host);
+      }
+      let count = 0;
       it.row.forEach((p) => {
         if (p.hidden && p.hidden()) return;
+        if (p.stepper) { host.appendChild(mkStepper(p.stepper)); count++; return; }
         // danger 可以标在整行上（「删除」一组的三个动作都危险），也可以标在单个药丸上
         const b = mkBtn('ctx-pill' + (it.danger || p.danger ? ' danger' : ''), p);
         if (p.checked && p.checked()) b.classList.add('on');
@@ -197,10 +277,14 @@ export function contextMenu(x, y, items, { stayOnScroll = false } = {}) {
           ? `<i class="ctx-sw" style="background:${p.swatch}"></i>`
           : '';
         if (sw) b.dataset.sw = '1';
+        /* 复位类（「默认」）钉在行尾：它和前面那几个值不是同一类动作，
+           混在一起会被当成第 10 个色点 / 第 5 档字号 */
+        if (p.reset) b.dataset.reset = '1';
         b.innerHTML = sw + (p.icon ? iconHTML(p.icon) : '') + (p.iconOnly ? '' : `<span>${p.label}</span>`);
-        wrap.appendChild(b);
+        host.appendChild(b);
+        count++;
       });
-      if (wrap.children.length > (it.lead ? 1 : 0)) menu.appendChild(wrap);
+      if (count) menu.appendChild(wrap);
       return;
     }
 

@@ -500,7 +500,7 @@ try {
       if (!m) return null;
       const it = [...m.querySelectorAll('.ctx-item')];
       return JSON.stringify({
-        head: (m.querySelector('.am-head') || {}).textContent || '',
+        head: (m.querySelector('.ctx-head') || {}).textContent || '',
         n: it.length,
         ticked: it.filter((b) => (b.textContent || '').trim().startsWith('✓')).length,
         titles: it.map((b) => b.title),

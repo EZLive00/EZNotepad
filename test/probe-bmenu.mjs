@@ -762,7 +762,7 @@ const bmenu = await ev(`(() => {
   const m = document.querySelector('.ctx-menu');
   if (!m) return null;
   return {
-    heads: [...m.querySelectorAll('.am-head')].map((h) => h.textContent),
+    heads: [...m.querySelectorAll('.ctx-head')].map((h) => h.textContent),
     labels: [...m.querySelectorAll('button')].map((b) => b.textContent.trim()),
   };
 })()`);

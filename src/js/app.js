@@ -3237,10 +3237,14 @@ const TEXT_COLORS = [
   { key: '灰', hex: '#545a62' },
 ];
 
-/* 字号档位：围绕正文（约 15px）给六档，够表达「小一点 / 大一点 / 当小标题」。
-   不做任意 px —— 排版失控都是从「我就手动调一下」开始的，而且任意值
-   在别的编辑器里更没法对齐 */
-const TEXT_SIZES = [12, 14, 17, 20, 24, 28];
+/* 字号档位：四档快选（小注 / 略小 / 略大 / 小标题）。原来的六档里 17、24 和
+   相邻档只差 3~4px，排在一行就是「十个按钮互相挤」—— 精确值交给旁边的步进器，
+   档位只留一眼能分的四档。
+   两头有硬边：10 是白名单下限，48 是「再大就不像正文了」的那条线。
+   ⚠️ 文件格式本身认到 96px（别的编辑器写的要能正常显示），这把尺子只管输入 */
+const TEXT_SIZES = [12, 14, 20, 28];
+const TEXT_SIZE_MIN = 10;
+const TEXT_SIZE_MAX = 48;
 
 /** 块级对齐（段落 / 标题）。列表、引用、表格没有这个概念，给一句说明就够 */
 function alignBlock(align) {
@@ -3262,6 +3266,26 @@ function spanStyle(patch) {
 /** 选区当前的颜色与字号（色板 / 字号档的点亮依据） */
 function spanStyleNow() {
   return wys && wys.currentSpanStyle ? wys.currentSpanStyle() : { color: '', size: 0 };
+}
+
+/* 右键菜单打开那一刻的选区。步进器要抢焦点才打得进字，而命令是照着
+   window 的当前选区干活的 —— 进菜单前先存一份，提交时还回去。
+   （药丸那一排不用存：它们的 mousedown 被 preventDefault 挡住，选区根本没丢） */
+let wysMenuRange = null;
+
+/** 步进器提交：还选区 → 改字号 → 把新选区存回来给下一次点。
+ *  0 是「回正文大小」，不能跟 10px 的下限混为一谈 —— 夹之前先放过它 */
+function applyTextSize(px) {
+  const raw = Math.max(0, Math.round(Number(px) || 0));
+  const v = raw === 0 ? 0 : Math.max(TEXT_SIZE_MIN, Math.min(TEXT_SIZE_MAX, raw));
+  if (wysMenuRange) { try { restoreRange(wysMenuRange); } catch { /* 节点换代了就别硬塞 */ } }
+  wysCmd((w) => {
+    if (!w.applySpanStyle({ size: v })) { toast(tt('请先选中要改的文字')); return; }
+    /* 重新包过 span，旧 range 指着的节点已经换代 —— 存新的。
+       applySpanStyle 重建完会把选区落回新 span 上，所以这一步拿到的是好的 */
+    const again = saveRange();
+    if (again && !again.collapsed) wysMenuRange = again;
+  });
 }
 /** 当前块的对齐；null = 这个块不支持对齐（菜单据此不摆那一行） */
 function alignNow() {
@@ -5831,7 +5855,7 @@ function bindEvents() {
       { label: selectionHighlighted() ? tt('取消高亮') : tt('高亮'), action: () => commands.highlight() },
       { label: tt('高亮重复行'), checked: dupPainted, action: () => commands.dupLines() },
       { sep: true },
-      { lead: tt('换行'), row: [
+      { lead: tt('换行'), seg: true, row: [
         { label: tt('自动换行'), hint: tt('长行折到下一行显示'), checked: () => settings.wrap !== false, action: () => commands.setWrap(true) },
         { label: tt('不换行'), hint: tt('长行不折行，横向滚动查看'), checked: () => settings.wrap === false, action: () => commands.setWrap(false) },
       ] },
@@ -5854,7 +5878,7 @@ function bindEvents() {
         s.addRange(r);
       } },
       { sep: true },
-      { lead: tt('换行'), row: [
+      { lead: tt('换行'), seg: true, row: [
         { label: tt('自动换行'), hint: tt('长行折到下一行显示'), checked: () => settings.wrap !== false, action: () => commands.setWrap(true) },
         { label: tt('不换行'), hint: tt('长行不折行，横向滚动查看'), checked: () => settings.wrap === false, action: () => commands.setWrap(false) },
       ] },
@@ -5874,6 +5898,8 @@ function bindEvents() {
         return;
       }
       const tbl = wys.isInTable();
+      /* 步进器会抢焦点，选区先存一份（见 applyTextSize） */
+      wysMenuRange = saveRange();
       /* 这一套是所见即所得里唯一的右键入口，原来 23 项一口气竖排、7 条分隔线，
          表格里那一截足有 11 项，找「右对齐」得从上往下数。现在按「文字 / 段落 /
          表格」分组，同族动作横排一行：高度从约 870px 降到约 340px，
@@ -5888,12 +5914,12 @@ function bindEvents() {
             { label: tt('左'), aria: tt('图片左对齐'), hint: tt('图片左对齐'), checked: () => imgAlign === 'left', action: () => commands.imageAlignLeft() },
             { label: tt('居中'), aria: tt('图片居中'), hint: tt('图片居中'), checked: () => imgAlign === 'center', action: () => commands.imageAlignCenter() },
             { label: tt('右'), aria: tt('图片右对齐'), hint: tt('图片右对齐'), checked: () => imgAlign === 'right', action: () => commands.imageAlignRight() },
-            { label: tt('默认'), aria: tt('回到普通的行内图片'), hint: tt('回到普通的行内图片'), checked: () => imgAlign === '', action: () => commands.imageAlignNone() },
+            { label: tt('默认'), aria: tt('回到普通的行内图片'), hint: tt('回到普通的行内图片'), reset: true, checked: () => imgAlign === '', action: () => commands.imageAlignNone() },
           ] },
         ]),
 
         { head: tt('文字') },
-        { row: [
+        { bar: true, row: [
           { label: tt('加粗'), hint: tt('加粗'), icon: 'bold', iconOnly: true, shortcut: 'Ctrl+B', action: () => commands.bold() },
           { label: tt('斜体'), hint: tt('斜体'), icon: 'italic', iconOnly: true, shortcut: 'Ctrl+I', action: () => commands.italic() },
           { label: tt('删除线'), hint: tt('删除线'), icon: 'strikethrough', iconOnly: true, shortcut: 'Ctrl+Shift+X', action: () => commands.strike() },
@@ -5907,7 +5933,7 @@ function bindEvents() {
         /* 颜色与字号：紧跟在加粗/斜体那一行下面，同属「文字」。
            色板只画色点、不写色名（色名放 title），九个才排得下一行。
            「默认」放在末尾单独一项：它是「去掉」，和九个色不是同一类动作 */
-        { lead: tt('颜色'), tight: true, row: [
+        { lead: tt('颜色'), sw: true, row: [
           ...TEXT_COLORS.map((c) => ({
             label: tt(c.key),
             hint: tt('{name}色文字', { name: tt(c.key) }),
@@ -5916,20 +5942,35 @@ function bindEvents() {
             checked: () => spanStyleNow().color === c.hex,
             action: () => commands.textColor(c.hex),
           })),
-          { label: tt('默认'), aria: tt('恢复正文颜色'), hint: tt('恢复正文颜色'), checked: () => spanStyleNow().color === '', action: () => commands.textColorNone() },
+          { label: tt('默认'), aria: tt('恢复正文颜色'), hint: tt('恢复正文颜色'), reset: true, checked: () => spanStyleNow().color === '', action: () => commands.textColorNone() },
         ] },
-        { lead: tt('字号'), tight: true, row: [
+        { lead: tt('字号'), num: true, row: [
           ...TEXT_SIZES.map((n) => ({
             label: String(n),
             hint: tt('{n} 像素', { n }),
             checked: () => spanStyleNow().size === n,
             action: () => commands.textSize(n),
           })),
-          { label: tt('默认'), aria: tt('恢复正文字号'), hint: tt('恢复正文字号'), checked: () => spanStyleNow().size === 0, action: () => commands.textSizeNone() },
+          /* 档位之外的值靠这个步进器：− / ＋ 一次一像素，也可以直接敲。
+             上限下限都在 commit 前掐（TEXT_SIZE_MIN / MAX），留空 = 回正文大小 */
+          { stepper: {
+            min: TEXT_SIZE_MIN,
+            max: TEXT_SIZE_MAX,
+            value: spanStyleNow().size,
+            base: Math.round(settings.fontSize),
+            // 空 = 没有显式字号 = 跟着正文走。占位写「正文」比写「—」说得清
+            placeholder: tt('正文'),
+            aria: tt('自定义字号'),
+            hint: tt('输入 {min}–{max} 的数字，留空恢复正文', { min: TEXT_SIZE_MIN, max: TEXT_SIZE_MAX }),
+            decLabel: tt('减小字号'),
+            incLabel: tt('增大字号'),
+            onCommit: (px) => applyTextSize(px),
+          } },
+          { label: tt('默认'), aria: tt('恢复正文字号'), hint: tt('恢复正文字号'), reset: true, checked: () => spanStyleNow().size === 0, action: () => commands.textSizeNone() },
         ] },
 
         { head: tt('段落') },
-        { row: [
+        { seg: true, row: [
           { label: tt('正文'), checked: () => headingLevel() === 0, action: () => commands.body() },
           { label: 'H1', checked: () => headingLevel() === 1, action: () => commands.h1() },
           { label: 'H2', checked: () => headingLevel() === 2, action: () => commands.h2() },
@@ -5942,10 +5983,10 @@ function bindEvents() {
             { label: tt('左'), aria: tt('这一段左对齐'), hint: tt('这一段左对齐'), checked: () => alignNow() === 'left', action: () => commands.alignBlockLeft() },
             { label: tt('居中'), aria: tt('这一段居中'), hint: tt('这一段居中'), checked: () => alignNow() === 'center', action: () => commands.alignBlockCenter() },
             { label: tt('右'), aria: tt('这一段右对齐'), hint: tt('这一段右对齐'), checked: () => alignNow() === 'right', action: () => commands.alignBlockRight() },
-            { label: tt('默认'), aria: tt('取消对齐'), hint: tt('取消对齐'), checked: () => alignNow() === '', action: () => commands.alignBlockNone() },
+            { label: tt('默认'), aria: tt('取消对齐'), hint: tt('取消对齐'), reset: true, checked: () => alignNow() === '', action: () => commands.alignBlockNone() },
           ] },
         ]),
-        { row: [
+        { lead: tt('列表'), bar: true, row: [
           { label: tt('无序列表'), hint: tt('无序列表'), icon: 'list', iconOnly: true, shortcut: 'Ctrl+Shift+8', action: () => commands.ul() },
           { label: tt('有序列表'), hint: tt('有序列表'), icon: 'list-ordered', iconOnly: true, shortcut: 'Ctrl+Shift+7', action: () => commands.ol() },
           { label: tt('任务列表'), hint: tt('任务列表'), icon: 'list-todo', iconOnly: true, shortcut: 'Ctrl+Shift+9', action: () => commands.taskList() },
@@ -5956,14 +5997,16 @@ function bindEvents() {
           ]),
         ] },
         ...(tbl ? [] : [
-          { lead: tt('引用'), row: [
+          { lead: tt('提示块'), seg: true, row: [
             { label: tt('普通'), hint: tt('普通引用'), checked: () => bqCallout() === '', action: () => commands.plainQuote() },
             { label: tt('信息'), hint: tt('信息提示块'), checked: () => bqCallout() === 'info', action: () => commands.calloutInfo() },
             { label: tt('警告'), hint: tt('警告提示块'), checked: () => bqCallout() === 'warning', action: () => commands.calloutWarning() },
             { label: tt('危险'), hint: tt('危险提示块'), checked: () => bqCallout() === 'danger', action: () => commands.calloutDanger() },
             { label: tt('成功'), hint: tt('成功提示块'), checked: () => bqCallout() === 'success', action: () => commands.calloutSuccess() },
           ] },
-          /* 块级删除：引用整组一起删；表格里已有「整表」项，不重复摆 */
+          /* 块级删除：引用整组一起删；表格里已有「整表」项，不重复摆。
+             左右各拉一条线 —— 破坏性动作不该和普通格式混在一段里 */
+          { sep: true },
           { label: tt('删除这一块'), danger: true, action: () => commands.deleteBlock() },
         ]),
       ];
@@ -5982,7 +6025,7 @@ function bindEvents() {
             { label: tt('左'), aria: tt('本列左对齐'), hint: tt('本列左对齐'), checked: () => colAlign() === 'left', action: () => commands.tableAlignLeft() },
             { label: tt('居中'), aria: tt('本列居中'), hint: tt('本列居中'), checked: () => colAlign() === 'center', action: () => commands.tableAlignCenter() },
             { label: tt('右'), aria: tt('本列右对齐'), hint: tt('本列右对齐'), checked: () => colAlign() === 'right', action: () => commands.tableAlignRight() },
-            { label: tt('默认'), aria: tt('本列取消对齐'), hint: tt('本列取消对齐'), checked: () => colAlign() === '', action: () => commands.tableAlignNone() },
+            { label: tt('默认'), aria: tt('本列取消对齐'), hint: tt('本列取消对齐'), reset: true, checked: () => colAlign() === '', action: () => commands.tableAlignNone() },
           ] },
           { lead: tt('删除'), danger: true, row: [
             { label: tt('本行'), hint: tt('删除光标所在行'), action: () => commands.tableDelRow() },
@@ -6003,7 +6046,7 @@ function bindEvents() {
         { label: tt('查找替换…'), shortcut: 'Ctrl+F', action: () => openFind() },
         { sep: true },
         /* 和编辑区右键同一组：所见即所得里长表格行、长段落也需要它 */
-        { lead: tt('换行'), row: [
+        { lead: tt('换行'), seg: true, row: [
           { label: tt('自动换行'), hint: tt('长行折到下一行显示'), checked: () => settings.wrap !== false, action: () => commands.setWrap(true) },
           { label: tt('不换行'), hint: tt('长行不折行，横向滚动查看'), checked: () => settings.wrap === false, action: () => commands.setWrap(false) },
         ] },

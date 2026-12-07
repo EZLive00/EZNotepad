@@ -204,13 +204,100 @@ await sleep(160);
 ok('菜单里出现色板（9 个色点）',
   (await val(`document.querySelectorAll('.ctx-menu .ctx-sw').length`)) === 9,
   await val(`document.querySelectorAll('.ctx-menu .ctx-sw').length`));
-ok('色板 / 字号行是紧凑排布',
-  (await val(`document.querySelectorAll('.ctx-menu .ctx-row-tight').length`)) === 2);
+/* 四种行型各司其职：sw 色板 / num 档位 / bar 图标条 / seg 分段控件。
+   数出来对不上就说明有人又把它改回「一律等宽铺满」了 */
+ok('色板 / 档位 / 图标条 / 分段控件四种行型都在',
+  (await val(`(() => { const m = document.querySelector('.ctx-menu');
+    return ['sw', 'num', 'bar', 'seg'].map((k) => m.querySelectorAll('.ctx-row-' + k).length).join(''); })()`)) === '1123',
+  await val(`(() => { const m = document.querySelector('.ctx-menu');
+    return ['sw', 'num', 'bar', 'seg'].map((k) => document.querySelectorAll('.ctx-row-' + k).length).join(''); })()`));
 ok('块对齐那一行在（段落可以对齐）',
   await val(`[...document.querySelectorAll('.ctx-menu .ctx-lead')].some((e) => e.textContent === '对齐')`));
 ok('菜单没有溢出窗口',
   await val(`(() => { const m = document.querySelector('.ctx-menu').getBoundingClientRect();
     return m.left >= 0 && m.top >= 0 && m.right <= innerWidth && m.bottom <= innerHeight; })()`));
+
+/* ---------- 字号步进器：预设之外的值靠它，两头有硬边 ----------
+   这一段刻意用**真实的鼠标与键盘**（Input.dispatchMouseEvent / insertText /
+   key），不走合成事件：要验的正是「输入框抢走焦点之后，编辑器里那份选区
+   还找不回来」这类只有真壳子才暴露的问题。 */
+const stepBox = (sel) => val(`(() => { const e = document.querySelector('${sel}');
+  if (!e) return null; const r = e.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width }; })()`);
+const clickAt = async (p) => {
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await new Promise((res, rej) => {
+      const id = ++seq;
+      pending.set(id, { res, rej });
+      ws.send(JSON.stringify({ id, method: 'Input.dispatchMouseEvent', params: { type, x: p.x, y: p.y, button: 'left', clickCount: 1 } }));
+    });
+  }
+};
+const key = async (k, code, vk) => {
+  for (const type of ['keyDown', 'keyUp']) {
+    await new Promise((res, rej) => {
+      const id = ++seq;
+      pending.set(id, { res, rej });
+      ws.send(JSON.stringify({ id, method: 'Input.dispatchKeyEvent', params: { type, key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk } }));
+    });
+  }
+};
+
+ok('字号行有步进器（− 输入框 ＋）',
+  (await val(`document.querySelectorAll('.ctx-menu .ctx-step-b').length`)) === 2
+  && !!(await val(`!!document.querySelector('.ctx-menu .ctx-step-i')`)));
+ok('输入框现在是空的（选区没有显式字号，表示「正文」）',
+  (await val(`document.querySelector('.ctx-menu .ctx-step-i').value`)) === '');
+
+/* 连点两次 ＋：第一次会重建 span，第二次还能改 —— 选区没被输入框抢走 */
+const plus1 = await stepBox('.ctx-menu .ctx-step-b[aria-label="增大字号"]');
+await clickAt(plus1); await sleep(220);
+const afterOne = await val('window.__snp.getEditorText()');
+await clickAt(plus1); await sleep(220);
+const afterTwo = await val('window.__snp.getEditorText()');
+const sizeOf = (md) => { const m = /font-size:(\d+)px/.exec(md || ''); return m ? Number(m[1]) : 0; };
+/* 基准是 settings.fontSize（默认 13.5 取整 14），但探针不假设它 —— 只断言相对变化 */
+ok('点一次 ＋ 就真的变大', sizeOf(afterOne) > 0, afterOne);
+ok('连点第二次照样生效（选区还在）', sizeOf(afterTwo) === sizeOf(afterOne) + 1,
+  `${sizeOf(afterOne)} → ${sizeOf(afterTwo)}`);
+
+/* 真敲一个值：点进输入框（编辑区丢焦点）→ 输入 33 → 回车 */
+const inputBox = await stepBox('.ctx-menu .ctx-step-i');
+await clickAt(inputBox); await sleep(120);
+await new Promise((res, rej) => {
+  const id = ++seq;
+  pending.set(id, { res, rej });
+  ws.send(JSON.stringify({ id, method: 'Input.insertText', params: { text: '33' } }));
+});
+await key('Enter', 'Enter', 13);
+await sleep(260);
+const typed = await val('window.__snp.getEditorText()');
+ok('真敲 33 回车 → 33px（焦点丢了也能改回选区）', sizeOf(typed) === 33, typed);
+ok('菜单还开着（改字号不该把它关掉）', await val(`!!document.querySelector('.ctx-menu')`));
+
+/* 越界：200 该被夹到 48 */
+await clickAt(inputBox); await sleep(100);
+await new Promise((res, rej) => {
+  const id = ++seq;
+  pending.set(id, { res, rej });
+  ws.send(JSON.stringify({ id, method: 'Input.insertText', params: { text: '200' } }));
+});
+await key('Enter', 'Enter', 13);
+await sleep(260);
+const tooBig = await val('window.__snp.getEditorText()');
+ok('敲 200 被夹到上限 48', sizeOf(tooBig) === 48, tooBig);
+ok('上限不是 96（那只是文件格式能认的范围）',
+  !/font-size:(5\d|6\d|7\d|8\d|9\d)px/.test(tooBig), tooBig);
+
+/* 留空回车 → 回正文大小（span 整个拆掉，不是 10px） */
+await clickAt(inputBox); await sleep(100);
+await val(`(() => { const i = document.querySelector('.ctx-menu .ctx-step-i'); i.select(); return 1; })()`);
+await key('Delete', 'Delete', 46);
+await key('Enter', 'Enter', 13);
+await sleep(260);
+const cleared = await val('window.__snp.getEditorText()');
+ok('留空回车 = 回正文，span 整个拆掉', !/font-size:/.test(cleared) && !/<span/.test(cleared), cleared);
+
 await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 await sleep(80);
 
