@@ -93,6 +93,9 @@ const menu = () => ev(`(() => {
   const r = m.getBoundingClientRect();
   return {
     heads: [...m.querySelectorAll('.ctx-head')].map((h) => h.textContent),
+    /* 每个分组标题上面有没有一条分隔线（第一个标题在最顶上，不该有） */
+    headLines: [...m.querySelectorAll('.ctx-head')].map((h) => !!(h.previousElementSibling
+      && h.previousElementSibling.classList.contains('ctx-sep'))),
     leads: [...m.querySelectorAll('.ctx-lead')].map((l) => l.textContent),
     arias: [...m.querySelectorAll('.ctx-pill')].map((p) => p.getAttribute('aria-label')),
     pills: m.querySelectorAll('.ctx-pill').length,
@@ -267,6 +270,9 @@ ok('正文右键没有表格组，插入组回来了',
   m && !m.heads.includes('表格') && m.heads.includes('插入')
     && !m.leads.some((l) => ['插入', '删除'].includes(l)),
   m ? `heads=${JSON.stringify(m.heads)} leads=${JSON.stringify(m.leads)}` : '-');
+/* 分组之间拉线：标题字号只比正文小一号，光靠留白分不出「换段了」 */
+ok('每个分组标题（第一个除外）上面都有一条分隔线',
+  m && JSON.stringify(m.headLines) === JSON.stringify([false, true, true]), JSON.stringify(m.headLines));
 /* 两种「对齐」同名不同义：正文是「这一段」，表格里是「本列」。
    文案靠 aria-label 区分开，读屏与探针都不会点错 */
 ok('正文的对齐是「这一段」，不是表格的「本列」',

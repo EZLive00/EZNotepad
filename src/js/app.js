@@ -5916,6 +5916,8 @@ function bindEvents() {
             { label: tt('右'), aria: tt('图片右对齐'), hint: tt('图片右对齐'), checked: () => imgAlign === 'right', action: () => commands.imageAlignRight() },
             { label: tt('默认'), aria: tt('回到普通的行内图片'), hint: tt('回到普通的行内图片'), reset: true, checked: () => imgAlign === '', action: () => commands.imageAlignNone() },
           ] },
+          /* 分组之间拉一条线：标题字号只比正文小一号，光靠留白不够分家 */
+          { sep: true },
         ]),
 
         { head: tt('文字') },
@@ -5971,6 +5973,7 @@ function bindEvents() {
           { label: tt('默认'), aria: tt('恢复正文字号'), hint: tt('恢复正文字号'), reset: true, checked: () => spanStyleNow().size === 0, action: () => commands.textSizeNone() },
         ] },
 
+        { sep: true },
         { head: tt('段落') },
         /* 「级别」而不是「标题」：这一行管的是块类型（正文 / H1–H3），
            跟下面「插入·标题 1」那种「插一个标题」不是一回事 */
@@ -6012,6 +6015,7 @@ function bindEvents() {
       ];
       if (tbl) {
         items.push(
+          { sep: true },
           { head: tt('表格') },
           { lead: tt('插入'), row: [
             { label: tt('上方行'), action: () => commands.tableRowAbove() },
@@ -6035,6 +6039,7 @@ function bindEvents() {
         );
       } else {
         items.push(
+          { sep: true },
           { head: tt('插入') },
           { label: tt('表格 3 × 3'), shortcut: 'Ctrl+Shift+T', action: () => commands.table() },
           { label: tt('分割线'), action: () => commands.hr() },

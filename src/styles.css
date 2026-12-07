@@ -2161,7 +2161,10 @@ body.resizing-v { cursor: row-resize; user-select: none; }
 .ctx-item.on .ctx-label { color: var(--accent); }
 .ctx-item.on .ctx-label::after { content: ' ✓'; font-weight: 600; }
 .ctx-kbd { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--fg-faint); }
-.ctx-sep { height: var(--bw); background: var(--line); margin: 4px 7px; }
+/* 分组线用 1px 而不是 0.5px：半像素在 1x 屏会被抗锯齿混淡到几乎看不见，
+   而这条线现在承担「换段」的唯一记号，不能靠运气。颜色取前景色 18% 混底 ——
+   浅色落在 #d6d6d6、深色落在 #454a4e，两主题不用各写一条 */
+.ctx-sep { height: 1px; background: color-mix(in srgb, var(--fg) 18%, transparent); margin: 4px 7px; }
 
 /* 分组小标题：小一号、加字距、退到背景里 —— 它是「分段的路标」，
    不是 fieldset 的 legend，别用加粗大字去抢菜单项的注意力 */
@@ -2171,6 +2174,10 @@ body.resizing-v { cursor: row-resize; user-select: none; }
   letter-spacing: .04em; color: var(--fg-faint);
 }
 .ctx-head:first-child { padding-top: 5px; }
+/* 有一条线打头时，标题不再自带 10px 上留白 —— 否则线下面 14px、上面只有 4px，
+   线就成了一条贴着上一行控件的下划线。这里让线到文字 8px、文字到自己那组 3px：
+   标题归下方，不归上方 */
+.ctx-sep + .ctx-head { padding: 4px 9px 3px; }
 
 /* 一行多个控件：左侧 lead 说明这一行管什么，控件紧跟其后，右侧留白。
    不再 flex:1 把按钮拉满整行 —— 那是「等宽格子」的来源 */
