@@ -1932,8 +1932,8 @@ try {
       return 1;
     })()`);
     await sleep(320);
-    /* 新建 md 的默认模式跟着 lastMode 走，真机探针跑到这里时它常被前面的用例
-       留在 edit。断言按「当前模式对应的编辑区」分派，两种模式都得能直接打字。 */
+    /* 空白新文档恒落在类型默认档（md 是所见即所得），不跟 lastMode 走；
+       断言仍按当前模式分派编辑区，别写死成某一个 DOM。 */
     const f = await ev(`(() => {
       const root = window.__snp.editor.root;
       const sel = window.getSelection();

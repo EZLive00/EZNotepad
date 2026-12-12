@@ -795,16 +795,37 @@ function closeRight(id) {
   closeMany([...tabs].slice(idx + 1).map((t) => t.id), id);
 }
 
+/**
+ * 一份文档落位在哪个模式。
+ *
+ * **空白文档恒用该类型的默认档**（Markdown 是所见即所得，其余是编辑模式），
+ * 不看 `lastMode`。理由不是「好看」，是「预览打不了字」：
+ *
+ * 预览是只读的 —— 非 md 的「预览」更是把同一个编辑器直接锁住 —— 而新建完第一件事
+ * 一定是打字。只要 `lastMode[kind]` 里躺着一个 `'preview'`，之后每次新建都掉进一个
+ * 打不了字的视图，看起来就像「新建坏了」。用户报的「新建文件默认是预览」就是这条。
+ *
+ * ⛔ 别以为 `lastMode` 只会被手动切换写：换窗口接管标签时 `applySeed` 会把那扇窗里
+ * 的模式记进去，所以它随时可能是 `'preview'`，且没人点过「预览」。
+ *
+ * 有内容的文档才回填 `lastMode` —— 「我上一次是这么看它的」对旧文件成立，打开旧文件
+ * 沿用同一个视角是合理的；空文档根本没有「上次怎么看」可言。
+ *
+ * SVG 单独一条：它和 .py/.js 同属 code 族，用 `lastMode['code']` 会让「在别的代码
+ * 文件里看过预览」把每个新开的 SVG 都直接盖成图片 —— 那种串味比记住模式更糟。
+ * 所以 SVG 永远从源码进来，要预览按 Ctrl+3（或模式菜单）。
+ */
+function landingMode(name, content) {
+  const kind = detectKind(name);
+  const modes = modesFor(kind);
+  if (isSvgName(name)) return 'edit';
+  const remembered = content ? settings.lastMode[kind] : '';
+  return modes.includes(remembered) ? remembered : modes[0];
+}
+
 export function newTab(name = tt('未命名.md'), content = '', path = null, opts = {}) {
   const t = createTab(name, content, path);
-  // 默认模式 = 该类型支持列表的第一项（Markdown 是所见即所得，其余是编辑模式）；
-  // 用户手动切过模式后按 lastMode 记忆。
-  // SVG 例外：它和 .py/.js 同属 code 族，用 lastMode['code'] 会让「在别的代码
-  // 文件里看过预览」把每个新开的 SVG 都直接盖成图片 —— 那种串味比记住模式更糟。
-  // 所以 SVG 永远从源码进来，要预览按 Ctrl+3（或模式菜单）。
-  t.mode = isSvgName(name)
-    ? 'edit'
-    : (settings.lastMode[detectKind(name)] || modesFor(detectKind(name))[0]);
+  t.mode = landingMode(name, content);
   Object.assign(t, opts);
   tabs.push(t);
   activate(t.id);

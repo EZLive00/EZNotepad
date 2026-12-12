@@ -459,8 +459,8 @@ try {
       return 1;
     })()`);
     await ev('new Promise(r => setTimeout(r, 220))');
-    /* 新建 md 的默认模式跟着 lastMode 走（profile 是复用的，可能被上一轮留在
-       edit），所以焦点/光标的判据一律按当前模式分派，两种都得能直接打字。 */
+    /* 空白新文档恒落在类型默认档（md 是所见即所得），不跟 lastMode 走。
+       下面仍按当前模式分派 —— 真机与这页共用 profile 语义，判据别写死 DOM 选择器。 */
     const focusedNow = `(() => {
       const mode = window.__snp.getActiveTab().mode;
       return mode === 'wysiwyg'
@@ -1761,6 +1761,47 @@ try {
     ok('当前标签是一圈描边包起来的卡片（不再靠强调色竖线）',
       !!st && /0px 0px 0px 1px/.test(st.line) && !/inset/.test(st.line), st && st.line);
     ok('当前标签更重、更亮', !!st && st.onW === '600' && st.onFg !== st.offFg, JSON.stringify({ onFg: st && st.onFg, offFg: st && st.offFg }));
+  }
+
+  // ---- 新建的空白文档绝不落进预览 ----
+  /* 预览是只读的（非 md 更是把同一个编辑器锁住），而新建完第一件事一定是打字。
+     `lastMode` 并不只由手动切换写入 —— 换窗口接管标签时 `applySeed` 会把那扇窗里的
+     模式记进去 —— 所以「新建即只读」这条随时可能发生，用户报过「新建文件默认是预览」。 */
+  {
+    const setLast = (obj) => ev(`(async () => {
+      const m = await import('/src/js/state.js');
+      m.settings.lastMode = ${JSON.stringify(obj)};
+      m.saveSettings();
+      return JSON.stringify(m.settings.lastMode);
+    })()`);
+    const createVia = async (ext) => {
+      await ev('window.__snp.commands.new(); 0');
+      await sleep(160);
+      await ev(`(() => {
+        const c = document.querySelector('.new-types .new-type[data-dialog-close="${ext}"]');
+        c.focus();
+        c.click();
+        return 1;
+      })()`);
+      await sleep(220);
+      return ev('window.__snp.getActiveTab().mode');
+    };
+
+    await setLast({ md: 'preview', code: 'preview' });
+    const newMd = await createVia('md');
+    ok('lastMode 里是 preview 时，新建 md 仍落在所见即所得（不是只读预览）',
+      newMd === 'wysiwyg', newMd);
+    const newPy = await createVia('py');
+    ok('lastMode 里是 preview 时，新建代码文件仍落在编辑模式（不是锁住的预览）',
+      newPy === 'edit', newPy);
+
+    /* 反过来钉住记忆功能本身：有内容的旧文件仍按「上次怎么看」回填。
+       不能因为上面那条把记忆一起删掉 —— 那是两件事。 */
+    await setLast({ md: 'preview' });
+    const withBody = await ev(`window.__snp.newTab('带内容.md', '# 甲\\n\\n正文\\n').mode`);
+    ok('打开有内容的 md 仍沿用上次的模式（记忆只对旧文件生效）',
+      withBody === 'preview', withBody);
+    await setLast({});
   }
 } catch (e) {
   ok('运行期间没有异常', false, String((e && e.message) || e).slice(0, 300));
