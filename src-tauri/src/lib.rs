@@ -79,16 +79,10 @@ fn read_text_file(path: String, encoding: Option<String>) -> Result<ReadResult, 
     }
     let (content, encoding, bom) = match encoding.as_deref() {
         Some(enc) => {
-            /* BOM 长度按实际类型算：UTF-16 是 2 字节，UTF-8 是 3 字节。
-               以前统一 `&bytes[3..]`，用户手动给 UTF-16 文件选编码时，
-               会连第一个字符的一个字节一起吃掉，正文从头错位。 */
-            let bom_len = if wide_bom {
-                2
-            } else if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-                3
-            } else {
-                0
-            };
+            /* BOM 长度按实际类型算：UTF-16 是 2 字节，UTF-8 是 3 字节 ——
+               以前统一切 3，用户手动给 UTF-16 文件选编码时会把第一个字符
+               的一个字节一起吃掉，正文从头错位。详见 `media::bom_len`。 */
+            let bom_len = crate::media::bom_len(&bytes);
             let body: &[u8] = &bytes[bom_len..];
             let cs = match enc {
                 "GBK" => encoding_rs::GB18030,

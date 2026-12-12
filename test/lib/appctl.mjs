@@ -84,11 +84,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  *
  * 所以宁可让整轮探针失败停在门口，也不许在真实路径上打字。
  */
+/**
+ * 纯判据：这个路径是不是落在探针自己的临时目录里。
+ *
+ * 单独抽出来是为了能被单测（`test/run-units.mjs`）直接调 —— 护栏本身没人测过
+ * 就等于不知道它在不在岗：判据写成 `startsWith('/tmp')` 这种，会连
+ * `%TEMP%\..\Users\x` 和 `C:\tmpfoo` 一起放行，而它守的是一条**不可恢复**的路。
+ */
+export function isProbeSandboxPath(p, tmpRoot = os.tmpdir()) {
+  if (typeof p !== 'string' || p === '') return false;
+  const root = path.resolve(tmpRoot);
+  /* 必须带分隔符：`C:\tmpfoo\a.md` 不该因为前缀是 `C:\tmp` 就算过关 */
+  return path.resolve(p).startsWith(root + path.sep);
+}
+
 async function assertProbeSandbox(page) {
   const qp = await evalIn(page.webSocketDebuggerUrl, 'window.__snp.quickNoteFile()', 5000, true);
-  const tmpRoot = path.resolve(os.tmpdir());
-  const ok = typeof qp === 'string' && qp !== '' && path.resolve(qp).startsWith(tmpRoot + path.sep);
-  if (!ok) {
+  if (!isProbeSandboxPath(qp)) {
     throw new Error(
       `拒绝跑探针：应用的速记指向 ${qp || '(拿不到)'}\n` +
         `  探针只许在临时目录里打字，期望落在 ${PROBE_QUICKNOTE} 之下。\n` +

@@ -291,6 +291,21 @@ pub(crate) fn utf16_bom(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF])
 }
 
+/// BOM 占几个字节：UTF-16 是 **2**、UTF-8 是 **3**、没有就是 0。
+///
+/// ⛔ 别写成「一律 3」：`read_text_file` 以前不管类型都切 3 字节，用户手动给
+/// UTF-16 文件选编码时，会把第一个汉字的**一个字节**一起吃掉，正文从头错位
+/// （每个字符都差半个字节，整篇变成乱码）。这个长度只能由 BOM 自己决定。
+pub(crate) fn bom_len(bytes: &[u8]) -> usize {
+    if utf16_bom(bytes) {
+        2
+    } else if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        3
+    } else {
+        0
+    }
+}
+
 /// 判定一个文件该怎么打开：只看文件名（小写）和前 8 KB。
 ///
 /// 抽成纯函数是为了能单测 —— 这条链错了，表现离得很远（弹「用系统程序打开」，
@@ -698,12 +713,24 @@ mod tests {
         assert!(!looks_text(b"hello \xFF world, not utf8 at all"));
     }
 
+    /// 造真正的 UTF-16LE 字节。
+    ///
+    /// ⛔ 别用 `encoding_rs::UTF_16LE.encode(s)`：它对 UTF-16 这类「非 ASCII 兼容的
+    /// 输出编码」不做转码，直接把 UTF-8 字节原样还回来。2.2.4 那两条 BOM 单测
+    /// 就是这么写的 —— body 其实是 UTF-8，"中" 并没有变成两个带 0x00 的字节，
+    /// 断言只是被「BOM 先行」那一行救过去的，等于没验到 NUL。
+    fn utf16le(s: &str) -> Vec<u8> {
+        s.encode_utf16().flat_map(|u| u.to_le_bytes()).collect()
+    }
+
     /// 带 BOM 的 UTF-16 是文本：BOM 之后每个字符都带 0x00，不能拿 NUL 判二进制
     #[test]
     fn utf16_with_bom_is_text() {
+        let body = utf16le("中文文本\n");
+        /* 没有 BOM 的同一份字节确实会被 NUL 判成二进制 —— 这说明放行是靠 BOM，
+           不是「碰巧没有 0x00」。 */
+        assert!(!looks_text(&body));
         for bom in [&[0xFF, 0xFE][..], &[0xFE, 0xFF][..]] {
-            let cs = if bom[0] == 0xFF { encoding_rs::UTF_16LE } else { encoding_rs::UTF_16BE };
-            let (body, _, _) = cs.encode("中文文本\n");
             let mut v = bom.to_vec();
             v.extend_from_slice(&body);
             assert!(looks_text(&v), "BOM {bom:?} 应判文本");
@@ -715,9 +742,8 @@ mod tests {
     /// 只要 sniff 排在 BOM 判定前面，这个 md 就会被当成 mp3 交给系统播放器。
     #[test]
     fn utf16_markdown_is_text_not_mp3() {
-        let (body, _, _) = encoding_rs::UTF_16LE.encode("# 标题\n正文");
         let mut v = vec![0xFF, 0xFE];
-        v.extend_from_slice(&body);
+        v.extend_from_slice(&utf16le("# 标题\n正文"));
         // 钉住这个坑：sniff 单独看确实会认成 audio，所以顺序不能改回去
         assert_eq!(sniff(&v).map(|x| x.0), Some("audio"));
         assert!(utf16_bom(&v));
@@ -752,6 +778,26 @@ mod tests {
         let (kind, _, _, text, _) = classify("really-binary.md", &junk);
         assert_eq!(kind, "binary");
         assert!(!text);
+    }
+
+    /// BOM 长度只能由 BOM 自己决定：UTF-16 是 2、UTF-8 是 3。
+    /// 以前 `read_text_file` 一律切 3 字节 —— 用户手动给 UTF-16 文件选编码时，
+    /// 会把第一个汉字的一个字节一起吃掉，整篇从头错位。
+    #[test]
+    fn bom_len_follows_encoding() {
+        let mut v = vec![0xFF, 0xFE];
+        v.extend_from_slice(&utf16le("中文"));
+        assert_eq!(bom_len(&v), 2);
+        /* 关键断言：切掉 BOM 之后解出来必须是原文。
+           若退回「一律切 3」，这里会从第二个字节开始解 —— 「中」就没了。 */
+        let (s, _, _) = encoding_rs::UTF_16LE.decode(&v[bom_len(&v)..]);
+        assert_eq!(s, "中文");
+
+        let mut u8v = vec![0xEF, 0xBB, 0xBF];
+        u8v.extend_from_slice("中文".as_bytes());
+        assert_eq!(bom_len(&u8v), 3);
+
+        assert_eq!(bom_len(b"no bom here"), 0);
     }
 
     #[test]

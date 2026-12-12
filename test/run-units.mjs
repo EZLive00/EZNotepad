@@ -8,6 +8,9 @@
 // run-menu.mjs（菜单）。
 // ============================================================
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { isProbeSandboxPath } from './lib/appctl.mjs';
 import { freeUntitledName, moveById } from '../src/js/taborder.js';
 import { slugify, headingSlugs, inline, renderMarkdown, codeSpanMd, splitCodeSpans, splitImgAlt, sanitizeSpanStyle, wrapInlineSpans, splitBlockAlign, outlineFromMarkdown, darkVariant } from '../src/js/markdown.js';
 import { extractOutline } from '../src/js/preview.js';
@@ -1364,6 +1367,45 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
   ok('refreshCode 结尾补调 updateBracketMatch（否则 token 抢走字色）',
     /for \(const cls of CLS\)[\s\S]{0,900}?updateBracketMatch\(root/.test(chi)
       && /import \{ updateBracketMatch \} from '\.\/bracket\.js'/.test(chi));
+}
+
+/* ---------- 三条「改回去也没人发现」的静默回归 ----------
+   共同特征：出错时**不报错**，只是某条功能悄悄不好使 / 某个探针悄悄写用户文件。
+   2.2.3 与 2.2.4 的三次事故分别落在下面三条上。 */
+{
+  const cap = JSON.parse(fs.readFileSync('src-tauri/capabilities/default.json', 'utf8'));
+  const perm = (id) => (cap.permissions || [])
+    .map((p) => (typeof p === 'string' ? { identifier: p } : p))
+    .find((p) => p.identifier === id);
+  /* ① 交系统打开：裸写 `opener:allow-open-path` 只开命令、scope 为空 = 全拒，
+     而且拒绝是运行时错误，离线套件用的是假后端（`run-app` 只验「调了 open_path」），
+     永远看不见。2.2.3 七个类型全失败就是这条。 */
+  const open = perm('opener:allow-open-path');
+  const reveal = perm('opener:allow-reveal-item-in-dir');
+  ok('交系统打开的两条 opener 权限都带 `path: **` 的 allow（空 scope = 全拒）',
+    !!open && JSON.stringify(open.allow) === JSON.stringify([{ path: '**' }])
+      && !!reveal && JSON.stringify(reveal.allow) === JSON.stringify([{ path: '**' }]));
+
+  /* ② 前端是编译期内嵌的：新增 / 删除一个 .js 会改父目录 mtime，但**改内容**不会。
+     build.rs 不递归声明 `../src` 的话，新增文件不重编 → 内嵌清单定死 → import 404
+     → `window.__snp` 挂不上 → 启动白屏。2.2.3 排查了半天就是这个。 */
+  const build = fs.readFileSync('src-tauri/build.rs', 'utf8');
+  ok('build.rs 递归监视整个 ../src（只盯 icons/ 不够，新增前端文件不重编就白屏）',
+    /watch_dir\(std::path::Path::new\("\.\.\/src"\)\)/.test(build)
+      && /fn watch_dir[\s\S]{0,300}read_dir/.test(build)
+      && /p\.is_dir\(\)[\s\S]{0,60}watch_dir\(&p\)/.test(build));
+
+  /* ③ 探针护栏本身：2026-12-12 探针写掉了用户真实速记（不可恢复）。
+     `assertProbeSandbox` 因此存在，但没人验过它到底会不会拦。 */
+  const tmp = os.tmpdir();
+  ok('探针护栏：临时目录下的速记放行',
+    isProbeSandboxPath(path.join(tmp, 'eznotepad-probe-note', 'quicknote.md'), tmp));
+  ok('探针护栏：应用数据目录（用户真实速记）必须拒绝',
+    !isProbeSandboxPath(path.join(os.homedir(), 'AppData', 'Roaming', 'com.simple.notepad', 'quicknote.md'), tmp));
+  ok('探针护栏：只有前缀相同的兄弟目录不算过关',
+    !isProbeSandboxPath(path.resolve(tmp) + 'foo/quicknote.md', tmp));
+  ok('探针护栏：拿不到路径时拒绝（宁可不跑）',
+    !isProbeSandboxPath('', tmp) && !isProbeSandboxPath(null, tmp));
 }
 
 /* ---------- 两个产品的代码边界（《架构设计》§1.1）----------
