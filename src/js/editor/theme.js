@@ -104,11 +104,11 @@ export const cmTheme = EditorView.theme({
     borderRadius: '2px',
   },
 
-  /* 括号匹配：**字形染色为主**，底色只做底衬。
-     括号宽度不到 8px，只铺背景色等于看不见 —— 旧值是 accent 22% 半透明底，
-     浅色 rgb(245,210,204)、深色 rgb(66,44,40)，实测几乎认不出（2026-12-11 用户报）。
-     染色整个字形才行；底色是辅助，让「一对」这件事在余光里也成立。
-     ⛔ 别改成 font-weight: 600：字宽会变，光标与后续字符会跟着跳一下。 */
+  /* 括号匹配：**实底 + 深字色**（和查找高亮同一套语言）。
+     括号宽度不到 8px，半透明底等于看不见 —— 前两版都栽在这：
+     accent 22%（浅色 rgb(245,210,204)，1.3:1）和 blue-9 13%（一层蓝雾）。
+     ⛔ 别退回 color-mix 半透明，也别改成 font-weight: 600：字宽会变，
+     光标与后续字符会跟着跳一下。 */
   '&.cm-focused .cm-matchingBracket': {
     color: 'var(--bracket-fg)',
     backgroundColor: 'var(--bracket-bg)',

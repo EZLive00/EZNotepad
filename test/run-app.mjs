@@ -16,6 +16,21 @@ const out = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ok = (name, pass, extra = '') => out.push({ name, pass, extra });
 
+/* 对比度（WCAG）：判断「亮底深字」是否真的看得清，而不是写死某个色值。
+   两套主题各有一份 --bracket-*，色值会随视觉迭代变，判据不该跟着改。 */
+const lum = (rgb) => {
+  const [r, g, b] = rgb.map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => {
+  const [la, lb] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (la + 0.05) / (lb + 0.05);
+};
+const parseRgb = (s) => (s.match(/\d+(\.\d+)?/g) || []).slice(0, 3).map(Number);
+
 const { ev, send, close } = await runPage({
   page: `/test/app-preview.html?theme=${THEME}`,
   theme: THEME,
@@ -1648,12 +1663,16 @@ try {
     const p = JSON.parse(pair);
     ok('CM6：光标贴着 { 时，配对的两颗一起标出来（一颗在行首、一颗在哪都行）',
       p.n === 2 && p.text === '{}', pair);
-    /* 判「是蓝的」而不写死色值：浅色 #0d74ce / 深色 #70b8ff，两套都满足
-       b - r > 60；而标点灰（#545a62）的 b - r 只有 14，必然不通过。 */
-    const rgb = (p.color.match(/\d+/g) || []).map(Number);
-    ok('CM6：括号是字形染色 + 淡底（标点灰 -> 蓝），不是只铺一层半透明底',
-      rgb.length === 3 && rgb[2] - rgb[0] > 60 && p.bg !== 'rgba(0, 0, 0, 0)',
-      pair);
+    /* 判「看得清」而不是判「是蓝的」：实底不透明 + 字色对底色 ≥ 4.5:1。
+       半透明底那一版能过「不是全透明」却仍然看不见，所以必须算对比度；
+       标点原本的颜色（浅色 #545a62 / 深色约 #8b949e）对蓝底都到不了 4.5 ——
+       这条同时证明「字色被 bracket 抢到手了」，而不只是铺了层底。 */
+    const fg = parseRgb(p.color);
+    const bg = parseRgb(p.bg);
+    const alphaSolid = !/rgba\([^)]*,\s*0?\.\d+\s*\)/.test(p.bg);
+    ok('CM6：配对括号是实底 + 深字色，对比度 ≥ 4.5:1（不是只铺一层半透明底）',
+      fg.length === 3 && bg.length === 3 && alphaSolid && contrast(fg, bg) >= 4.5,
+      `${pair} contrast=${contrast(fg, bg).toFixed(1)}`);
 
     /* 少一个大括号 -> .cm-nonmatchingBracket。JSON 写错时这条比配对更救命 */
     await ev(`window.__snp.newTab('pair-bad.json', '{\\n  "a": 1\\n', null)`);
@@ -1695,11 +1714,20 @@ try {
       const has = !!(window.CSS && CSS.highlights && CSS.highlights.has('sn-bracket'));
       let ranges = 0;
       if (has) { for (const _ of CSS.highlights.get('sn-bracket')) ranges++; }
-      return JSON.stringify({ has, ranges });
+      /* 注册顺序：后注册的赢。bracket 必须排在 sn-tok-* 之后，否则它设的字色
+         会被 token 抢走（症状是「有时上色有时不上色」）。 */
+      const order = CSS.highlights ? [...CSS.highlights.keys()] : [];
+      return JSON.stringify({ has, ranges, order });
     })()`);
     const w = JSON.parse(whl);
     ok('md 代码块：光标贴着 { 时注册 sn-bracket，范围是两个字符',
       put === 'ok' && w.has === true && w.ranges === 2, JSON.stringify({ put, w }));
+    /* 这条锁的是「实底 + 深字色」能不能真的生效：样式规则在 run-units 里锁，
+       运行期能观测的只有顺序 —— 顺序错了 CSS 写了也白写。 */
+    const brkAt = w.order.indexOf('sn-bracket');
+    const tokAt = w.order.findIndex((k) => k.startsWith('sn-tok-'));
+    ok('md 代码块：sn-bracket 注册在所有 sn-tok-* 之后（否则字色被 token 抢走）',
+      brkAt > tokAt && tokAt >= 0, `order=${w.order.join(',')}`);
     /* 离开代码块必须清 —— 不清的话切到正文还亮着，而且 Range 指着旧节点 */
     await ev(`(() => { getSelection().removeAllRanges(); return 1; })()`);
     await sleep(460);

@@ -1337,6 +1337,35 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
       && /delete document\.body\.dataset\.find/.test(appSrc));
 }
 
+/* ---------- 括号配对：亮底 + 写死深字色，且注册顺序被钉住 ----------
+   用户报过两次「看不见」：accent 22%（1.3:1）和 blue-9 13%（一层蓝雾）。
+   第二轮定的方案是实底 + 深字色，代价是**必须抢 color** —— 而 sn-tok-* 也是
+   ::highlight，同一段文字后注册的赢。所以这里锁两件事：
+   ① 样式是实底（不许 color-mix 半透明）且同时设了 color；
+   ② codehilite 的 refreshCode 结尾补调 updateBracketMatch，让 bracket 永远最后注册。
+   ⛔ 只锁 ① 不锁 ② 的话，字色会被 token 抢走，症状是「有时上色有时不上色」。 */
+{
+  const css = fs.readFileSync('src/styles.css', 'utf8');
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = (/::highlight\(sn-bracket\)\s*\{([^}]*)\}/.exec(css) || [])[1] || '';
+  ok('括号配对同时设了背景与字色，且底色是实底（半透明那版就是「很浅」）',
+    /background-color:\s*var\(--bracket-bg\)/.test(strip(rule))
+      && /color:\s*var\(--bracket-fg\)/.test(strip(rule))
+      && !/color-mix/.test(strip(rule)));
+  ok('深浅两套都是实色，不是半透明叠加',
+    (css.match(/--bracket-bg:\s*#[0-9a-f]{6}/gi) || []).length === 2
+      && !/--bracket-bg:\s*color-mix/.test(css));
+  /* 深字色：两套主题都必须是那个近黑的固定值 —— 深色下一旦取 --gray-12 就是近白，
+     蓝底配白字反而读不出来（查找高亮踩过同一个坑）。 */
+  ok('括号字色在两套主题里都是固定深色（不跟 --gray-12 走）',
+    (css.match(/--bracket-fg:\s*#1c2024/g) || []).length === 2);
+
+  const chi = fs.readFileSync('src/js/codehilite.js', 'utf8');
+  ok('refreshCode 结尾补调 updateBracketMatch（否则 token 抢走字色）',
+    /for \(const cls of CLS\)[\s\S]{0,900}?updateBracketMatch\(root/.test(chi)
+      && /import \{ updateBracketMatch \} from '\.\/bracket\.js'/.test(chi));
+}
+
 /* ---------- 两个产品的代码边界（《架构设计》§1.1）----------
    知识库专属代码只许待在 src/js/kb/，方向恒为 kb/ → 内核。内核一旦反向引用，
    那个提交就不能 cherry-pick 回 main 了 —— 反哺通道当场断掉，而且是静默断掉。

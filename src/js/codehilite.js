@@ -16,6 +16,8 @@
 // 浏览器不支持这个 API 时静默退化成纯文本块（语言条照常显示）。
 // ============================================================
 import { highlight, normalizeLang, detectLang } from './highlight.js';
+/* 只为了「最后注册」这一步：bracket 的 Highlight 要压在 token 之上。 */
+import { updateBracketMatch } from './bracket.js';
 
 const PREFIX = 'sn-tok-';
 /** highlight() 真正会产出的 token 类（styles.css 里各有一条 ::highlight 规则） */
@@ -215,6 +217,13 @@ export function refreshCode(root) {
     if (bucket && bucket.size) CSS.highlights.set(key, bucket);
     else CSS.highlights.delete(key);
   }
+
+  /* 括号配对必须**最后**注册：同一段文字被多个 ::highlight 命中时，后注册的
+     赢，而 bracket 要自己定字色（实底 + 深字）。这里每轮都会把 sn-tok-* 重新
+     set 到队尾，所以只要在结尾补一次 bracket 就能把顺序钉住 —— 放在
+     selectionchange 那侧做不到（打字后 120ms 的分词会再抢一遍）。
+     ⛔ 删掉这一行：括号底色还在，但字色会变成 token 色，时有时无。 */
+  updateBracketMatch(root, typeof window !== 'undefined' ? window.getSelection() : null);
 }
 
 /** 清掉所有代码块高亮（离开编辑器 / 空文档时） */

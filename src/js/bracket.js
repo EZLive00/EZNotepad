@@ -10,11 +10,13 @@
 // 行内结构与光标位置（selmatch.js 开头写的就是这条），所以这里一个字节的
 // 文档都不改，纯视图。
 //
-// ⛔ 为什么只设 background-color、不设 color：代码块本身有 token 着色
-// （codehilite.js 的 `sn-tok-*` 也是 `::highlight`）。两个 Highlight 命中
-// 同一段文字时**后注册的赢**，而 refreshCode 随时会重新注册 —— 抢 color
-// 必然出现「有时上色、有时不上色」这种看运气的 bug。背景色与 token 的
-// color 正交，两套互不干扰。CM6 那侧可以染色，是因为那边只有一套装饰。
+// 为什么可以设 color（早先只敢设 background-color）：代码块本身有 token 着色
+// （codehilite.js 的 `sn-tok-*` 也是 `::highlight`）。两个 Highlight 命中同一
+// 段文字时**后注册的赢**，而 refreshCode 会反复重注册 —— 直接抢色必然出现
+// 「有时上色、有时不上色」。现在的解法是把顺序钉住：refreshCode 结尾会再调
+// 一次 updateBracketMatch，bracket 永远是最后一个注册的（codehilite.js 里
+// 那段注释写了原因）。⛔ 所以「实底 + 深字色」不是自由发挥，它依赖那条收尾
+// 调用；把那行删掉，字色就会退回 token 色。
 //
 // 范围只有 `.w-code`（围栏代码块与缩进代码块的正文宿主）：正文里的链接、
 // 图片、行内代码括号太多，光标一停就亮一颗，属于噪音。行内代码 `.w-code`
