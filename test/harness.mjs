@@ -228,8 +228,6 @@ export async function runPage(o) {
     return r.result.value;
   };
 
-  await ev(`document.body.dataset.theme = ${JSON.stringify(theme)}`);
-
   for (let i = 0; i < 40; i++) {
     if (await ev('!!window.__ready')) break;
     await sleep(200);
@@ -239,6 +237,21 @@ export async function runPage(o) {
     close();
     throw new Error('页面模块未就绪：' + why + '\n' + errors.join('\n'));
   }
+
+  /* 主题必须走应用自己的入口，不能只改 body 的 data-theme：
+     app.js 启动时按 settings.theme 调一次 applyTheme，之后切标签也会再调 ——
+     直接改 dataset 会被它按内存里的 settings 覆盖回去。之前 THEME=dark 那一轮
+     跑出来的其实是浅色（2026-12-11 查括号令牌时才发现：标签底色还是 #ffffff），
+     断言照样全绿，因为它们不看颜色 —— 「深色下也验过」这句话因此是假的。
+     themeDark() / themeLight() 会写 settings + saveSettings + applyTheme，
+     是唯一能让页面真正停在指定主题上的入口。 */
+  const themeCmd = theme === 'dark' ? 'themeDark' : theme === 'light' ? 'themeLight' : '';
+  if (themeCmd) {
+    await ev(`window.__snp && window.__snp.commands && window.__snp.commands.${themeCmd} && window.__snp.commands.${themeCmd}()`);
+  } else {
+    await ev(`document.body.dataset.theme = ${JSON.stringify(theme)}`);
+  }
+  await sleep(60);
 
   const results = await ev('window.__run()');
   if (!results || results.__err) {

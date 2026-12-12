@@ -1587,6 +1587,124 @@ try {
     await sleep(200);
     const py = await ev(`(() => ({ mode: window.__snp.getActiveTab().mode, name: window.__snp.getActiveTab().name }))()`);
     ok('SVG 的预览偏好不串给别的代码文件', py.mode === 'edit', JSON.stringify(py));
+
+    /* 2026-12-11：那两颗只有 SVG 该有 —— 它是唯一「源码 ⇄ 渲染图」的类型。
+       md 用右上角的模式下拉切；.json 的「预览」只是同一份 CM6 换成只读，
+       零信息量却浮在正文右上角挡住内容与点击（用户原话「非图片文件也有预览按钮」）。 */
+    await ev(`window.__snp.newTab('probe-peek.md', '# 标题\\n', null)`);
+    await sleep(200);
+    const mdWys = await ev(`document.getElementById('quickPreview').classList.contains('hidden')`);
+    await ev(`window.__snp.commands.modeEdit()`);
+    await sleep(200);
+    const mdSrc = await ev(`(() => ({
+      hidden: document.getElementById('quickPreview').classList.contains('hidden'),
+      mode: window.__snp.getActiveTab().mode,
+    }))()`);
+    ok('md 连源码模式也不再有右上角「预览」（交给模式下拉）',
+      mdWys === true && mdSrc.hidden === true && mdSrc.mode === 'edit',
+      JSON.stringify({ mdWys, mdSrc }));
+
+    await ev(`window.__snp.newTab('probe-peek.json', '{"a":1}\\n', null)`);
+    await sleep(200);
+    const jp = await ev(`(() => ({
+      hidden: document.getElementById('quickPreview').classList.contains('hidden'),
+      mode: window.__snp.getActiveTab().mode,
+    }))()`);
+    ok('普通文本 / 代码文件没有「预览」按钮（预览只是只读的同一份源码）',
+      jp.hidden === true && jp.mode === 'edit', JSON.stringify(jp));
+
+    await ev(`window.__snp.newTab('probe-peek2.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>', null)`);
+    await sleep(320);
+    const svgPeek = await ev(`document.getElementById('quickPreview').classList.contains('hidden')`);
+    ok('SVG 仍然留着「预览」按钮（真正两种形态的那一类）', svgPeek === false, String(svgPeek));
+  }
+
+  // ---- 括号配对：CM6 与非 md 代码块两条路 ----
+  /* 2026-12-11 用户报「JSON 里选中开头的大括号，闭合那个颜色不明显」。
+     旧值是 accent 22% 的半透明底，算出来浅色 rgb(245,210,204)、对纸面 1.3:1，
+     而目标只有 7px 宽 —— 块级高亮的手段用在单字符上必然失效。现在改成
+     字形染色为主、底色为辅。这两条断言锁的就是「不是只有一层淡底」。 */
+  {
+    await ev(`window.__snp.newTab('pair.json', '{\\n  "a": 1\\n}\\n', null)`);
+    await sleep(600);
+    /* 光标贴到最外层 {（CM6 的 bracketMatching 只看光标紧邻的括号） */
+    await ev(`(() => {
+      document.querySelector('.cm-content').focus();
+      const t = document.querySelector('.cm-line').firstChild;
+      const s = getSelection(); const r = document.createRange();
+      r.setStart(t, 0); r.collapse(true);
+      s.removeAllRanges(); s.addRange(r);
+      return 1;
+    })()`);
+    await sleep(420);
+    const pair = await ev(`(() => {
+      const ms = [...document.querySelectorAll('.cm-matchingBracket')];
+      const st = ms[0] && getComputedStyle(ms[0]);
+      return JSON.stringify({
+        n: ms.length, text: ms.map((e) => e.textContent).join(''),
+        color: st ? st.color : '', bg: st ? st.backgroundColor : '',
+      });
+    })()`);
+    const p = JSON.parse(pair);
+    ok('CM6：光标贴着 { 时，配对的两颗一起标出来（一颗在行首、一颗在哪都行）',
+      p.n === 2 && p.text === '{}', pair);
+    /* 判「是蓝的」而不写死色值：浅色 #0d74ce / 深色 #70b8ff，两套都满足
+       b - r > 60；而标点灰（#545a62）的 b - r 只有 14，必然不通过。 */
+    const rgb = (p.color.match(/\d+/g) || []).map(Number);
+    ok('CM6：括号是字形染色 + 淡底（标点灰 -> 蓝），不是只铺一层半透明底',
+      rgb.length === 3 && rgb[2] - rgb[0] > 60 && p.bg !== 'rgba(0, 0, 0, 0)',
+      pair);
+
+    /* 少一个大括号 -> .cm-nonmatchingBracket。JSON 写错时这条比配对更救命 */
+    await ev(`window.__snp.newTab('pair-bad.json', '{\\n  "a": 1\\n', null)`);
+    await sleep(600);
+    await ev(`(() => {
+      document.querySelector('.cm-content').focus();
+      const t = document.querySelector('.cm-line').firstChild;
+      const s = getSelection(); const r = document.createRange();
+      r.setStart(t, 0); r.collapse(true);
+      s.removeAllRanges(); s.addRange(r);
+      return 1;
+    })()`);
+    await sleep(420);
+    const bad = await ev(`(() => {
+      const ms = [...document.querySelectorAll('.cm-nonmatchingBracket')];
+      const st = ms[0] && getComputedStyle(ms[0]);
+      return JSON.stringify({ n: ms.length, color: st ? st.color : '', bg: st ? st.backgroundColor : '' });
+    })()`);
+    const b = JSON.parse(bad);
+    ok('CM6：括号找不到配对时标成错误色（红字 + 淡红底）',
+      b.n === 1 && b.bg !== 'rgba(0, 0, 0, 0)', bad);
+
+    /* ---- 非 md 代码块（wysiwyg 那一路，走 CSS Custom Highlight） ---- */
+    await ev(`window.__snp.newTab('pair.md', '# 配对\\n\\n\`\`\`json\\n{\\n  "a": 1\\n}\\n\`\`\`\\n', null)`);
+    await sleep(900);
+    await ev(`window.__snp.commands.modeWysiwyg()`);
+    await sleep(700);
+    const put = await ev(`(() => {
+      const code = document.querySelector('.w-code');
+      if (!code || !code.firstChild || code.firstChild.nodeType !== 3) return 'no code';
+      const s = getSelection(); const r = document.createRange();
+      r.setStart(code.firstChild, 0); r.collapse(true);
+      s.removeAllRanges(); s.addRange(r);
+      document.getElementById('wysiwyg').focus();
+      return 'ok';
+    })()`);
+    await sleep(560);
+    const whl = await ev(`(() => {
+      const has = !!(window.CSS && CSS.highlights && CSS.highlights.has('sn-bracket'));
+      let ranges = 0;
+      if (has) { for (const _ of CSS.highlights.get('sn-bracket')) ranges++; }
+      return JSON.stringify({ has, ranges });
+    })()`);
+    const w = JSON.parse(whl);
+    ok('md 代码块：光标贴着 { 时注册 sn-bracket，范围是两个字符',
+      put === 'ok' && w.has === true && w.ranges === 2, JSON.stringify({ put, w }));
+    /* 离开代码块必须清 —— 不清的话切到正文还亮着，而且 Range 指着旧节点 */
+    await ev(`(() => { getSelection().removeAllRanges(); return 1; })()`);
+    await sleep(460);
+    const gone = await ev(`!!(window.CSS && CSS.highlights && CSS.highlights.has('sn-bracket'))`);
+    ok('md 代码块：光标离开后高亮被清掉', gone === false, String(gone));
   }
 
   // ---- 标签栏：当前标签要「一眼看得出」 ----

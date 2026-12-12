@@ -486,8 +486,11 @@
           </div>
 
           <!-- 快捷预览：编辑区右上角一颗轻量按钮，进预览（Ctrl+3）。
-               和预览面右上角的「源码」是同一位置的一对（见 .pane-peek），
-               只在该类型支持预览时出现；默认半透明、hover 才完全实起来 -->
+               和预览面右上角的「源码」是同一位置的一对（见 .pane-peek）。
+               **只有 SVG 显示**：它是唯一「源码 ⇄ 渲染图」的类型。
+               md 用右上角的模式下拉切换；别的文本文件的「预览」只是同一份
+               只读源码，不该占正文右上角（2026-12-11 口径，判据在 app.js 的 canPeek）。
+               默认半透明、hover 才完全实起来 -->
           <button type="button" class="pane-peek hidden" id="quickPreview" title="预览（Ctrl+3）" data-i18n-title="预览（Ctrl+3）">
             <svg class="ico" aria-hidden="true"><use href="#i-eye" /></svg><span data-i18n="预览">预览</span>
           </button>

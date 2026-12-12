@@ -179,6 +179,14 @@ body[data-theme="light"] {
   /* 「高亮重复行」是视图提示、不是文档内容，所以走蓝：再给一块黄，
      它就和 ==高亮== 抢同一个语义了 */
   --dup-bg: color-mix(in srgb, var(--blue-9) 7%, transparent);
+  /* 括号配对：一对括号是「光标在哪一层」的唯一提示，而它是宽度不到 8px 的
+     单个字符 —— 只铺背景色的信息量太低。旧值是 accent 22% 的半透明底，
+     浅色算出来 rgb(245,210,204)，对纸面只有 1.3:1，实测看不见（2026-12-11）。
+     所以改成**字形染色为主**（整个字形都在变，1px 也看得出）、底色只做底衬。
+     走蓝不走橙：橙已经是「选区」，红是错误，绿是字符串，紫是键名 ——
+     而 JSON 里根本用不到蓝，括号染蓝不会和任何语法色混。 */
+  --bracket-fg: var(--blue-11);
+  --bracket-bg: color-mix(in srgb, var(--blue-9) 13%, transparent);
 
   /* --- 提示块四色：只染底与标题，不画左边条（见 styles.css 的 callout 段） --- */
   --co-info: var(--blue-11);   --co-info-bg: var(--blue-3);
@@ -331,6 +339,10 @@ body[data-theme="dark"] {
      整段的阅读节奏就断了。半透明黄只提亮那一块，字色原样保留。 */
   --mark-bg: color-mix(in srgb, var(--amber-9) 26%, transparent);
   --dup-bg: color-mix(in srgb, var(--blue-9) 10%, transparent);
+  /* 括号配对：深色下 blue-11 本身就是给深底用的亮蓝（#70b8ff），染字形比浅色
+     那侧更醒目，所以底色反而不用给太浓；浅色那侧靠底色补。 */
+  --bracket-fg: var(--blue-11);
+  --bracket-bg: color-mix(in srgb, var(--blue-9) 20%, transparent);
 
   --co-info: var(--blue-11);   --co-info-bg: var(--blue-3);
   --co-warn: var(--amber-11);  --co-warn-bg: var(--amber-3);
@@ -1622,6 +1634,14 @@ body[data-find="1"] .cm-editor .cm-selectionMatch { background-color: transparen
    和 CM6 的 .cm-selectionMatch 共用 --sel-match-bg，两种编辑模式看起来是一套；
    走中性灰而不是黄/橙：黄是文档里 ==高亮== 的语义，橙是选区，都不能抢。 */
 ::highlight(sn-same) { background-color: var(--sel-match-bg); }
+
+/* 代码块里光标贴着括号时，标出配对的那一颗（bracket.js）。
+   **只有背景色，没有 color** —— sn-tok-* 也是 ::highlight，两个命中同一段
+   文字时后注册的赢，而 refreshCode 随时会重注册，抢 color 会变成「有时上色
+   有时不上色」。背景与 token 的 color 正交，两套互不干扰。
+   浅深各自一份 --bracket-bg，和 CM6 那侧（theme.js 的 .cm-matchingBracket）
+   共用一个语义，但那边还能染色、这边只能铺底。 */
+::highlight(sn-bracket) { background-color: var(--bracket-bg); }
 
 /* 编辑态代码块高亮（codehilite.js）：同样走 CSS Custom Highlight API，
    所以规则只能设 color 一类「绘制属性」—— font-style / 斜体用不上。

@@ -17,6 +17,7 @@ import { splitFrontmatter } from './frontmatter.js';
 import { tt } from './i18n.js';
 import { codeText, refreshCode } from './codehilite.js';
 import { updateSelMatch, clearSelMatch } from './selmatch.js';
+import { updateBracketMatch, clearBracketMatch } from './bracket.js';
 import { writeClipboard } from './clipboard.js';
 
 const MAX_INDENT = 6;
@@ -1580,7 +1581,8 @@ export class WysiwygEditor {
     });
     // 光标离开某个标题时，把它亮出来的 ### 收回去
     this._selMatchRaf = 0;
-    this._onSelChange = () => { this.collapseHashes(); this.scheduleSelMatch(); this.syncCellRing(); };
+    this._brkRaf = 0;
+    this._onSelChange = () => { this.collapseHashes(); this.scheduleSelMatch(); this.scheduleBracketMatch(); this.syncCellRing(); };
     document.addEventListener('selectionchange', this._onSelChange);
     /* 代码块高亮：只在 DOM 真的变了才重算。输入、粘贴、撤销、render、
        视口搬家都会落到这里 —— 比在每个出口各挂一次可靠（少一处就少一次
@@ -1603,6 +1605,22 @@ export class WysiwygEditor {
   clearSelMatchNow() {
     if (this._selMatchRaf) { cancelAnimationFrame(this._selMatchRaf); this._selMatchRaf = 0; }
     clearSelMatch();
+  }
+
+  /* 光标贴着代码块里的括号时，标出配对的那一颗（bracket.js，纯视图）。
+     和「相同文字」同一套调度：selectionchange 拖选期间每帧都来，rAF 合并；
+     全文重渲染后旧 Range 指着被摘掉的节点，_render 里必须当场清。 */
+  scheduleBracketMatch() {
+    if (this._brkRaf) return;
+    this._brkRaf = requestAnimationFrame(() => {
+      this._brkRaf = 0;
+      updateBracketMatch(this.root, window.getSelection());
+    });
+  }
+
+  clearBracketMatchNow() {
+    if (this._brkRaf) { cancelAnimationFrame(this._brkRaf); this._brkRaf = 0; }
+    clearBracketMatch();
   }
 
   /**
@@ -1679,8 +1697,10 @@ export class WysiwygEditor {
 
   _render(md, restore) {
     /* render() 和撤销恢复都会走到这里，两条路都会把 root 的孩子整批换掉。
-       「相同文本」的 Range 还指着被摘掉的节点，必须当场清，否则灰底残留。 */
+       「相同文本」的 Range 还指着被摘掉的节点，必须当场清，否则灰底残留。
+       括号配对同理 —— 不清的话，切标签后旧代码块里的括号还亮着。 */
     this.clearSelMatchNow();
+    this.clearBracketMatchNow();
     /* 记下原文有没有结尾换行：序列化只吐「行」，补不补最后那个 \n 得看原来的样子。
        不记的话每次编辑都会把文件的结尾换行吃掉，git 立刻给你一行
        "\ No newline at end of file"。

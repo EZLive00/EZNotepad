@@ -99,18 +99,33 @@ function evalIn(url, expression, timeout = 3000) {
  */
 export async function waitForMainPage(port, { timeout = 25000 } = {}) {
   const deadline = Date.now() + timeout;
+  let last = null;
   while (Date.now() < deadline) {
     try {
       const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1500) })).json();
+      if (process.env.PROBE_DIAG === '1' && !list.some((t) => t.type === 'page')) {
+        last = 'list=' + JSON.stringify(list.map((t) => ({ t: t.type, url: String(t.url).slice(0, 90), title: t.title })));
+      }
       const page = list.find((t) => t.type === 'page' && !/(?:compare|foldercmp)\.html/.test(t.url));
       if (page) {
         const ready = await evalIn(page.webSocketDebuggerUrl, "document.readyState === 'complete' && !!window.__snp");
         if (ready) { await sleep(250); return page; }
+        /* PROBE_DIAG=1：白屏时给出足够定位的一行。默认不打印 —— 正常路径下
+           每 200ms 探一次会把控制台刷满。 */
+        if (process.env.PROBE_DIAG === '1') {
+          last = await evalIn(page.webSocketDebuggerUrl, `JSON.stringify({
+            url: location.href, rs: document.readyState,
+            snp: typeof window.__snp, title: document.title,
+            scripts: [...document.scripts].map((s) => s.src.split('/').pop()).slice(0, 4),
+            body: document.body ? document.body.className : '(no body)',
+            kids: document.body ? document.body.children.length : -1,
+          })`).catch((e) => 'diag 失败: ' + e.message);
+        }
       }
     } catch {}
     await sleep(200);
   }
-  throw new Error('主窗口没有在预期时间内就绪（前端脚本没跑起来？）');
+  throw new Error('主窗口没有在预期时间内就绪（前端脚本没跑起来？）' + (last ? '\n  诊断: ' + last : ''));
 }
 
 /**

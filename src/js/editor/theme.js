@@ -104,12 +104,24 @@ export const cmTheme = EditorView.theme({
     borderRadius: '2px',
   },
 
-  /* 括号匹配 */
+  /* 括号匹配：**字形染色为主**，底色只做底衬。
+     括号宽度不到 8px，只铺背景色等于看不见 —— 旧值是 accent 22% 半透明底，
+     浅色 rgb(245,210,204)、深色 rgb(66,44,40)，实测几乎认不出（2026-12-11 用户报）。
+     染色整个字形才行；底色是辅助，让「一对」这件事在余光里也成立。
+     ⛔ 别改成 font-weight: 600：字宽会变，光标与后续字符会跟着跳一下。 */
   '&.cm-focused .cm-matchingBracket': {
-    backgroundColor: 'color-mix(in srgb, var(--accent) 22%, transparent)',
+    color: 'var(--bracket-fg)',
+    backgroundColor: 'var(--bracket-bg)',
+    borderRadius: '2px',
     outline: 'none',
   },
-  '&.cm-focused .cm-nonmatchingBracket': { color: 'var(--del-fg)' },
+  /* 找不到配对的括号：红字 + 极淡红底。这条比「配对成功」更有用 ——
+     JSON 少一个大括号时，它是唯一的即时信号。 */
+  '&.cm-focused .cm-nonmatchingBracket': {
+    color: 'var(--del-fg)',
+    backgroundColor: 'color-mix(in srgb, var(--red-9) 14%, transparent)',
+    borderRadius: '2px',
+  },
 
   /* 不可见字符（空格、制表符）的记号 */
   '.cm-specialChar': { color: 'var(--tok-tag)' },

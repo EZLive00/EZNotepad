@@ -1097,9 +1097,16 @@ function setMode(mode, opt = {}) {
   } else dropPreviewDom();
 
   /* 快捷预览 / 回到源码：编辑与预览各一颗，位置相同（右上角）。
-     只有「这个类型真的有另一种形态」才给 —— 内置手册只读、查看器不是编辑器，
-     都不显示；所见即所得本身就是预览效果，也不必再给一颗。 */
-  const canPeek = !isBuiltin(t) && !t.viewer && allowed.includes('preview');
+     只有「这个类型真的有另一种形态」才给，而现在**只剩 SVG** —— 它本质是文本，
+     一边源码一边渲染图，是真两份东西。其余一律不给（2026-12-11 用户口径）：
+     · 所见即所得本身就是预览效果，md 用右上角那个模式下拉切就够，不必再给一颗；
+     · .json / .py / .txt 的「预览」只是同一个 CM6 换成只读（本函数上面那句
+       「唯一的差别是能不能打字」说的就是它），零信息量，还浮在正文右上角挡住
+       内容与点击；
+     · 内置手册只读、查看器（图片 / 压缩包）不是编辑器。
+     ⛔ 别再拿 `allowed.includes('preview')` 当判据 —— 那句对一切非 md 文本都成立，
+     正是「非图片文件也有预览按钮」的来源。图片走查看器，本来就没有这对按钮。 */
+  const canPeek = !isBuiltin(t) && !t.viewer && isSvgName(t.name);
   el.quickPreview.classList.toggle('hidden', !(canPeek && showEditor && !showWys));
   el.previewBack.classList.toggle('hidden', !(canPeek && showPreview));
 
