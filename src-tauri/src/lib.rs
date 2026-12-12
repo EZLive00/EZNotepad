@@ -71,13 +71,25 @@ fn file_size(path: String) -> Result<u64, AppError> {
 fn read_text_file(path: String, encoding: Option<String>) -> Result<ReadResult, AppError> {
     let p = PathBuf::from(&path);
     let bytes = fs::read(&p).map_err(|e| AppError::detail("io.read", e))?;
-    if bytes.iter().take(8192).any(|b| *b == 0) {
+    /* 带 UTF-16 BOM 的确实是文本：BOM 之后每个字符都带一个 0x00，NUL 判定不成立。
+       （UTF-8 的 BOM 之后没有 NUL，不需要放行。） */
+    let wide_bom = crate::media::utf16_bom(&bytes);
+    if !wide_bom && bytes.iter().take(8192).any(|b| *b == 0) {
         return Err(AppError::new("file.binary"));
     }
     let (content, encoding, bom) = match encoding.as_deref() {
         Some(enc) => {
-            let has_bom = bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) || bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
-            let body: &[u8] = if has_bom { &bytes[3..] } else { &bytes[..] };
+            /* BOM 长度按实际类型算：UTF-16 是 2 字节，UTF-8 是 3 字节。
+               以前统一 `&bytes[3..]`，用户手动给 UTF-16 文件选编码时，
+               会连第一个字符的一个字节一起吃掉，正文从头错位。 */
+            let bom_len = if wide_bom {
+                2
+            } else if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+                3
+            } else {
+                0
+            };
+            let body: &[u8] = &bytes[bom_len..];
             let cs = match enc {
                 "GBK" => encoding_rs::GB18030,
                 "UTF-16LE" => encoding_rs::UTF_16LE,
@@ -85,7 +97,7 @@ fn read_text_file(path: String, encoding: Option<String>) -> Result<ReadResult, 
                 _ => encoding_rs::UTF_8,
             };
             let (s, _, _) = cs.decode(body);
-            (s.into_owned(), enc.to_string(), has_bom)
+            (s.into_owned(), enc.to_string(), bom_len > 0)
         }
         None => decode_bytes(&bytes),
     };

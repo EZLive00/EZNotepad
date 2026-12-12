@@ -244,17 +244,34 @@ fn sniff(head: &[u8]) -> Option<(&'static str, &'static str, &'static str)> {
 }
 
 /// 文本判定：开头没有 NUL，且 UTF-8 合法（不合法时看解码后的替换字符比例）
+///
+/// 两条都不能省：
+///
+/// 1. **带 UTF-16 BOM 的先放行**。BOM 之后是 NUL 交错的宽字符，NUL 判定对它完全不成立
+///    （每个 ASCII 字符都带一个 0x00）。`decode_bytes` 认得这三种 BOM，会给对编码名。
+/// 2. **`error_len() == None` 只是「末尾被劈开」**，不是「有非法字节」。传进来的可能只是
+///    文件前 8 KB（和 `read_head` 一起用时），边界正好落在一个多字节字符中间 ——
+///    中文一个字 3 字节，`8192 % 3 != 0`，所以**一半以上的中文文件都会被劈开**。
+///    以前这里直接 `.is_ok()`，劈开就落到 GB18030 兜底：拿 UTF-8 的字节去按 GBK 解，
+///    解出来满屏替换字符、比例超过 2%，于是整批中文 md 被判成二进制，弹「用系统程序打开」；
+///    而 Windows 对 .md 默认没有关联程序，那条路也是死的，用户看到的就是「两边都打不开」。
 fn looks_text(bytes: &[u8]) -> bool {
+    if utf16_bom(bytes) {
+        return true;
+    }
     if bytes.iter().take(HEAD).any(|b| *b == 0) {
         return false;
     }
-    if std::str::from_utf8(bytes).is_ok() {
-        return true;
+    match std::str::from_utf8(bytes) {
+        Ok(_) => true,
+        Err(e) if e.error_len().is_none() => true,
+        Err(_) => {
+            // 中文老文件多是 GBK：按 GB18030 解一遍，替换字符不多就当文本
+            let (s, _, _) = encoding_rs::GB18030.decode(bytes);
+            let bad = s.chars().filter(|c| *c == '\u{FFFD}').count();
+            bad * 100 < s.chars().count().max(1) * 2
+        }
     }
-    // 中文老文件多是 GBK：按 GB18030 解一遍，替换字符不多就当文本
-    let (s, _, _) = encoding_rs::GB18030.decode(bytes);
-    let bad = s.chars().filter(|c| *c == '\u{FFFD}').count();
-    bad * 100 < s.chars().count().max(1) * 2
 }
 
 /// office 是 zip 容器：不拦下来会被当成压缩包列出 word/document.xml
@@ -263,6 +280,67 @@ fn office_ext(ext: &str) -> bool {
         ext,
         "docx" | "docm" | "dotx" | "xlsx" | "xlsm" | "xltx" | "pptx" | "pptm" | "potx" | "odt" | "ods" | "odp" | "vsdx"
     )
+}
+
+/// 带 UTF-16 BOM（`FF FE` / `FE FF`）的文件一定是文本。
+///
+/// 这个判断必须**排在所有魔数判定之前**：`FF FE` 同时满足 MP3 的帧同步条件
+/// （首字节 `FF`、次字节高三位全 1），一个 UTF-16LE 的 markdown 会被当成 mp3
+/// 扔进系统播放器 —— 用户看到的就是「本程序不内置音视频播放器」。
+pub(crate) fn utf16_bom(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF])
+}
+
+/// 判定一个文件该怎么打开：只看文件名（小写）和前 8 KB。
+///
+/// 抽成纯函数是为了能单测 —— 这条链错了，表现离得很远（弹「用系统程序打开」，
+/// 而 Windows 对 .md 没有默认关联，用户只会看到「两边都打不开」）。
+fn classify(name_lower: &str, head: &[u8]) -> (String, String, String, bool, bool) {
+    let ext = ext_of(name_lower);
+    let fmt = if ext.is_empty() { "txt".to_string() } else { ext.to_string() };
+
+    if utf16_bom(head) {
+        return ("text".to_string(), fmt, "text/plain".to_string(), true, false);
+    }
+    if office_ext(ext) {
+        let mime = match ext {
+            "docx" | "docm" | "dotx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "xlsx" | "xlsm" | "xltx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "pptx" | "pptm" | "potx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            _ => "application/octet-stream",
+        };
+        return ("office".to_string(), ext.to_string(), mime.to_string(), false, false);
+    }
+    if let Some((k, f, m)) = sniff(head) {
+        return (k.to_string(), f.to_string(), m.to_string(), false, false);
+    }
+    if ext == "svg" {
+        // SVG 是双身份：默认按源码打开，前端另给「图片预览」
+        return ("text".to_string(), "svg".to_string(), "image/svg+xml".to_string(), true, true);
+    }
+    if let Some((f, m)) = img_ext(ext) {
+        return ("image".to_string(), f.to_string(), m.to_string(), false, false);
+    }
+    if let Some((k, m)) = av_ext(ext) {
+        return (k.to_string(), ext.to_string(), m.to_string(), false, false);
+    }
+    if let Some(f) = font_ext(ext) {
+        return ("font".to_string(), f.to_string(), "font/ttf".to_string(), false, false);
+    }
+    if ext == "pdf" {
+        return ("pdf".to_string(), "pdf".to_string(), "application/pdf".to_string(), false, false);
+    }
+    if name_lower.ends_with(".tar.gz") || ext == "tgz" {
+        return ("archive".to_string(), "targz".to_string(), "application/gzip".to_string(), false, false);
+    }
+    if matches!(ext, "zip" | "tar" | "gz" | "7z" | "rar" | "bz2" | "xz" | "zst") {
+        return ("archive".to_string(), ext.to_string(), "application/octet-stream".to_string(), false, false);
+    }
+    if looks_text(head) {
+        return ("text".to_string(), fmt, "text/plain".to_string(), true, false);
+    }
+    let bin = if ext.is_empty() { "bin".to_string() } else { ext.to_string() };
+    ("binary".to_string(), bin, "application/octet-stream".to_string(), false, false)
 }
 
 #[tauri::command]
@@ -277,39 +355,9 @@ pub fn probe_file(path: String) -> Result<FileProbe, AppError> {
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| path.clone());
     let lower = name.to_lowercase();
-    let ext = ext_of(&lower);
     let head = read_head(&p, HEAD)?;
 
-    let (kind, format, mime, text, svg) = if office_ext(ext) {
-        let mime = match ext {
-            "docx" | "docm" | "dotx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "xlsx" | "xlsm" | "xltx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "pptx" | "pptm" | "potx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            _ => "application/octet-stream",
-        };
-        ("office".to_string(), ext.to_string(), mime.to_string(), false, false)
-    } else if let Some((k, f, m)) = sniff(&head) {
-        (k.to_string(), f.to_string(), m.to_string(), false, false)
-    } else if ext == "svg" {
-        // SVG 是双身份：默认按源码打开，前端另给「图片预览」
-        ("text".to_string(), "svg".to_string(), "image/svg+xml".to_string(), true, true)
-    } else if let Some((f, m)) = img_ext(ext) {
-        ("image".to_string(), f.to_string(), m.to_string(), false, false)
-    } else if let Some((k, m)) = av_ext(ext) {
-        (k.to_string(), ext.to_string(), m.to_string(), false, false)
-    } else if let Some(f) = font_ext(ext) {
-        ("font".to_string(), f.to_string(), "font/ttf".to_string(), false, false)
-    } else if ext == "pdf" {
-        ("pdf".to_string(), "pdf".to_string(), "application/pdf".to_string(), false, false)
-    } else if lower.ends_with(".tar.gz") || ext == "tgz" {
-        ("archive".to_string(), "targz".to_string(), "application/gzip".to_string(), false, false)
-    } else if matches!(ext, "zip" | "tar" | "gz" | "7z" | "rar" | "bz2" | "xz" | "zst") {
-        ("archive".to_string(), ext.to_string(), "application/octet-stream".to_string(), false, false)
-    } else if looks_text(&head) {
-        ("text".to_string(), if ext.is_empty() { "txt".into() } else { ext.to_string() }, "text/plain".to_string(), true, false)
-    } else {
-        ("binary".to_string(), if ext.is_empty() { "bin".into() } else { ext.to_string() }, "application/octet-stream".to_string(), false, false)
-    };
+    let (kind, format, mime, text, svg) = classify(&lower, &head);
 
     Ok(FileProbe {
         path: p.to_string_lossy().to_string(),
@@ -632,6 +680,78 @@ mod tests {
         // GBK 中文也能认
         let (gbk, _, _) = encoding_rs::GB18030.encode("中文");
         assert!(looks_text(&gbk));
+    }
+
+    /// 8192 边界正好切在一个 3 字节汉字中间：这不是非法字节，只是读到这里被截断。
+    /// 823 个中文 md 曾因此被判二进制，走「用系统程序打开」后彻底打不开。
+    #[test]
+    fn truncated_multibyte_tail_is_still_text() {
+        let mut buf = Vec::new();
+        while buf.len() < HEAD + 8 {
+            buf.extend_from_slice("中".as_bytes());
+        }
+        let cut = &buf[..HEAD];
+        assert!(std::str::from_utf8(cut).is_err(), "这段要造出不完整的尾巴");
+        assert!(looks_text(cut));
+
+        // 对照：真正的非法字节仍然判非文本（不能被这次放宽蒙过去）
+        assert!(!looks_text(b"hello \xFF world, not utf8 at all"));
+    }
+
+    /// 带 BOM 的 UTF-16 是文本：BOM 之后每个字符都带 0x00，不能拿 NUL 判二进制
+    #[test]
+    fn utf16_with_bom_is_text() {
+        for bom in [&[0xFF, 0xFE][..], &[0xFE, 0xFF][..]] {
+            let cs = if bom[0] == 0xFF { encoding_rs::UTF_16LE } else { encoding_rs::UTF_16BE };
+            let (body, _, _) = cs.encode("中文文本\n");
+            let mut v = bom.to_vec();
+            v.extend_from_slice(&body);
+            assert!(looks_text(&v), "BOM {bom:?} 应判文本");
+        }
+    }
+
+    /// 一条真实踩到的链式误判：UTF-16LE 的 markdown。
+    /// BOM `FF FE` 正好满足 MP3 的帧同步（首字节 FF、次字节高三位全 1），
+    /// 只要 sniff 排在 BOM 判定前面，这个 md 就会被当成 mp3 交给系统播放器。
+    #[test]
+    fn utf16_markdown_is_text_not_mp3() {
+        let (body, _, _) = encoding_rs::UTF_16LE.encode("# 标题\n正文");
+        let mut v = vec![0xFF, 0xFE];
+        v.extend_from_slice(&body);
+        // 钉住这个坑：sniff 单独看确实会认成 audio，所以顺序不能改回去
+        assert_eq!(sniff(&v).map(|x| x.0), Some("audio"));
+        assert!(utf16_bom(&v));
+
+        let (kind, format, _, text, _) = classify("utf16le.md", &v);
+        assert_eq!(kind, "text");
+        assert_eq!(format, "md");
+        assert!(text);
+    }
+
+    /// 头 8 KB 正好切在一个汉字中间的中文 md：probe 必须给 text，不能给 binary。
+    /// 823 个中文 md 曾整批落到这一条上。
+    #[test]
+    fn truncated_chinese_markdown_classifies_as_text() {
+        let mut body = "# 加密和安全\r\n\r\n## 概述\r\n\r\n".as_bytes().to_vec();
+        while body.len() < HEAD + 8 {
+            body.extend_from_slice("加密是互操作的一种算法。".as_bytes());
+        }
+        let head = &body[..HEAD];
+        assert!(std::str::from_utf8(head).is_err(), "这段要造出被劈开的尾巴");
+
+        let (kind, format, _, text, _) = classify("加密和安全.md", head);
+        assert_eq!(kind, "text", "8192 边界劈开汉字不能判成二进制");
+        assert_eq!(format, "md");
+        assert!(text);
+    }
+
+    /// 对照：真二进制改名成 .md 仍然要被拦下 —— 放宽不能连真的一起放进来
+    #[test]
+    fn real_binary_named_md_stays_binary() {
+        let junk: Vec<u8> = (0..200u8).collect();
+        let (kind, _, _, text, _) = classify("really-binary.md", &junk);
+        assert_eq!(kind, "binary");
+        assert!(!text);
     }
 
     #[test]

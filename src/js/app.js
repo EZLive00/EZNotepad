@@ -3004,7 +3004,12 @@ async function closeTab(id) {
 }
 
 function addRecent(path) {
-  const list = LS.get('recent', []).filter((p) => p !== path);
+  /* 速记不进「最近打开」：它有专门入口（Ctrl+Shift+M / 侧栏顶部），
+     塞进来只是噪音；而它又是**自动保存**的 —— 每敲一个字 saveTab 都会走到这里，
+     不挡的话「最近打开」会被同一个速记路径反复顶到第一位，
+     真正想找的文件反而被挤下去。顺手把历史遗留的条目一起滤掉。 */
+  if (!path || (quickPath && path === quickPath)) return;
+  const list = LS.get('recent', []).filter((p) => p !== path && !(quickPath && p === quickPath));
   list.unshift(path);
   LS.set('recent', list.slice(0, 12));
 }

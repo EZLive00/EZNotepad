@@ -74,13 +74,40 @@ function killTree(proc) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/* 连上去算一个表达式的值，用完就断 —— 只用于就绪判定 */
-function evalIn(url, expression, timeout = 3000) {
+/**
+ * 护栏：速记必须落在探针自己的临时目录里。
+ *
+ * 速记面板**会直接写这个文件**。探针复用一个别人起的实例时（`NO_LAUNCH=1` 是常态），
+ * 那个实例如果没设 `EZNOTEPAD_QUICKNOTE`，速记就是用户真正的笔记 ——
+ * 2026-12-12 真的这么干过一次：把我 64 B 的速记覆盖成了 `WYSBACK`，
+ * 而它小到常驻 MFT、没有独立簇，NTFS 原地更新 → **无法恢复**。
+ *
+ * 所以宁可让整轮探针失败停在门口，也不许在真实路径上打字。
+ */
+async function assertProbeSandbox(page) {
+  const qp = await evalIn(page.webSocketDebuggerUrl, 'window.__snp.quickNoteFile()', 5000, true);
+  const tmpRoot = path.resolve(os.tmpdir());
+  const ok = typeof qp === 'string' && qp !== '' && path.resolve(qp).startsWith(tmpRoot + path.sep);
+  if (!ok) {
+    throw new Error(
+      `拒绝跑探针：应用的速记指向 ${qp || '(拿不到)'}\n` +
+        `  探针只许在临时目录里打字，期望落在 ${PROBE_QUICKNOTE} 之下。\n` +
+        `  用外部 .cmd 起应用时，务必一并 set EZNOTEPAD_QUICKNOTE —— 参考 .workbuddy/memory/notes/core-rules.md。`,
+    );
+  }
+}
+
+/* 连上去算一个表达式的值，用完就断 —— 只用于就绪判定与护栏自检 */
+function evalIn(url, expression, timeout = 3000, awaitPromise = false) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
     const timer = setTimeout(() => { try { ws.close(); } catch {} reject(new Error('未响应')); }, timeout);
     ws.addEventListener('open', () => {
-      ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+      ws.send(JSON.stringify({
+        id: 1,
+        method: 'Runtime.evaluate',
+        params: { expression, returnByValue: true, awaitPromise },
+      }));
     });
     ws.addEventListener('message', (e) => {
       const m = JSON.parse(e.data);
@@ -176,6 +203,7 @@ export async function ensureApp(port = Number(process.env.CDP_PORT || 9333), { t
   if (await cdpReady(port)) {
     const page = await waitForMainPage(port, { timeout });
     await dismissDraftPrompt(page);
+    await assertProbeSandbox(page);
     return { reused: true };
   }
 
@@ -204,6 +232,7 @@ export async function ensureApp(port = Number(process.env.CDP_PORT || 9333), { t
     if (await cdpReady(port)) {
       const page = await waitForMainPage(port, { timeout: Math.max(5000, deadline - Date.now()) });
       await dismissDraftPrompt(page);
+      await assertProbeSandbox(page);
       return { reused: false, pid: proc.pid };
     }
     await sleep(200);
