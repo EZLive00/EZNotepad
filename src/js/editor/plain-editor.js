@@ -17,7 +17,7 @@
 //     Tab 缩进 / 回车继承缩进     → CM6 的 defaultKeymap 自带
 // ============================================================
 import {
-  EditorState, EditorView, Compartment, StateEffect, StateField, Decoration,
+  EditorState, EditorView, ViewPlugin, Compartment, StateEffect, StateField, Decoration,
   lineNumbers, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars,
   drawSelection, dropCursor, keymap,
   rectangularSelection, crosshairCursor,
@@ -378,6 +378,123 @@ const findHitsField = StateField.define({
   provide: (f) => EditorView.decorations.from(f),
 });
 
+/* ---------------- 缩进参考线（IDEA 式，纯视图） ----------------
+   JSON / 代码文件里每一层缩进在行首画一条极淡的竖线 —— 长 JSON、深层嵌套里
+   光看空白分不清层级。只装饰**视口内的行**（ViewPlugin + visibleRanges），
+   10 万行文档不建全量装饰；它不改文档，粘贴 / 撤销与它无关。
+
+   `--ig-step` 是缩进单位：从文档前 1200 行统计相邻非空行的缩进差取众数
+   （2 空格 JSON / 4 空格 Java / Tab 都能各自认对；注释行前多出的一个空格只有
+   一两票，赢不过众数，不会退化成「每 1ch 一条线」）。认不出时退回 4。
+   竖线画在 step、2*step … 直到本行缩进层级为止，第一级线正好落在正文起始列。
+   空白行沿用上下邻行里较浅的那一级（min），代码里每空一行参考线不会断开。
+
+   只给代码类文件（kind = code / json）：Markdown 源码、纯文本、CSV 不画。
+   配色与线宽在 styles.css 的 `.cm-line.cm-ig` 与 --indent-guide。 */
+const INDENT_SAMPLE_LINES = 1200;
+const INDENT_SAMPLE_CHARS = 50000;
+const INDENT_BLANK_SCAN = 80;
+
+function indentColumns(ws) {
+  let w = 0;
+  for (let i = 0; i < ws.length; i++) {
+    w += ws.charCodeAt(i) === 9 ? 4 - (w % 4) : 1;
+  }
+  return w;
+}
+
+function indentStepOf(doc) {
+  const text = doc.sliceString(0, Math.min(doc.length, INDENT_SAMPLE_CHARS));
+  const lines = text.split('\n');
+  const freq = new Map();
+  let prev = null;
+  let n = 0;
+  for (const line of lines) {
+    if (++n > INDENT_SAMPLE_LINES) break;
+    let j = 0;
+    while (j < line.length && (line.charCodeAt(j) === 32 || line.charCodeAt(j) === 9)) j++;
+    if (j === line.length) continue;      // 空白行不参与统计
+    const w = indentColumns(line.slice(0, j));
+    if (prev !== null) {
+      const d = Math.abs(w - prev);
+      if (d >= 1 && d <= 8) freq.set(d, (freq.get(d) || 0) + 1);
+    }
+    prev = w;
+  }
+  let best = 0;
+  let bestN = 0;
+  for (const [d, count] of freq) {
+    if (count > bestN || (count === bestN && d < best)) { best = d; bestN = count; }
+  }
+  return best || 4;
+}
+
+function buildIndentGuides(view, step) {
+  const doc = view.state.doc;
+  const seen = new Set();
+  const marks = [];
+  /* null = 这一行没有非空白内容；否则返回缩进层级（向下取整到整层） */
+  const levelOf = (lineNo) => {
+    const text = doc.line(lineNo).text;
+    let j = 0;
+    while (j < text.length && (text.charCodeAt(j) === 32 || text.charCodeAt(j) === 9)) j++;
+    if (j === text.length) return null;
+    return j === 0 ? 0 : Math.floor(indentColumns(text.slice(0, j)) / step);
+  };
+  for (const { from, to } of view.visibleRanges) {
+    const first = doc.lineAt(from).number;
+    const last = doc.lineAt(to).number;
+    for (let no = first; no <= last; no++) {
+      if (seen.has(no)) continue;
+      seen.add(no);
+      let level = levelOf(no);
+      if (level === null) {
+        /* 空行：看上下最近两行非空行，取较浅的一级 */
+        let up = 0;
+        for (let k = no - 1; k >= 1 && k >= no - INDENT_BLANK_SCAN; k--) {
+          const v = levelOf(k);
+          if (v !== null) { up = v; break; }
+        }
+        let down = 0;
+        for (let k = no + 1; k <= doc.lines && k <= no + INDENT_BLANK_SCAN; k++) {
+          const v = levelOf(k);
+          if (v !== null) { down = v; break; }
+        }
+        level = Math.min(up, down);
+      }
+      if (level > 0) {
+        marks.push(Decoration.line({
+          class: 'cm-ig',
+          attributes: { style: `--ig-step:${step}ch;--ig-count:${level}` },
+        }).range(doc.line(no).from));
+      }
+    }
+  }
+  return marks.length ? Decoration.set(marks, true) : Decoration.none;
+}
+
+const indentGuidePlugin = ViewPlugin.fromClass(class {
+  constructor(view) {
+    /* 缩进单位只在文档变化时重新采样；纯滚动直接用缓存，不重复扫前 1200 行 */
+    this.step = indentStepOf(view.state.doc);
+    this.decorations = buildIndentGuides(view, this.step);
+  }
+  update(u) {
+    if (u.docChanged) {
+      this.step = indentStepOf(u.state.doc);
+      this.decorations = buildIndentGuides(u.view, this.step);
+    } else if (u.viewportChanged) {
+      this.decorations = buildIndentGuides(u.view, this.step);
+    }
+  }
+}, { decorations: (v) => v.decorations });
+
+/** 哪些文件类型画缩进参考线：代码 + JSON（md / txt / data 不画） */
+function wantsIndentGuides(langKey) {
+  const kind = LANGS[langKey] && LANGS[langKey].kind;
+  return kind === 'code' || kind === 'json';
+}
+
 export class PlainEditor {
   /**
    * @param {HTMLElement} host 挂载容器（#editor）
@@ -403,6 +520,8 @@ export class PlainEditor {
        一个 Compartment 只能装「一个扩展」或扩展数组，所以「不换行」时塞空数组。 */
     this.wrapComp = new Compartment();
     this.wrap = opts.wrap !== false;
+    /* 缩进参考线按文件类型开关；另存为改扩展名时用 setLanguage 原地切换 */
+    this.guideComp = new Compartment();
 
     const state = EditorState.create({
       doc: opts.value || '',
@@ -454,6 +573,7 @@ export class PlainEditor {
       cmTheme,
       syntaxHighlighting(cmHighlight),
       this.langComp.of(this._langExt(this.langKey)),
+      this.guideComp.of(wantsIndentGuides(this.langKey) ? [indentGuidePlugin] : []),
       this.readOnlyComp.of(this._roExt(this.readOnly)),
       /* 高亮重复行：默认空集合，等 setDupLines 推一个 effect 进来 */
       dupLinesField,
@@ -688,7 +808,12 @@ export class PlainEditor {
     const key = normalizeLang(language);
     if (key === this.langKey) return;
     this.langKey = key;
-    this.view.dispatch({ effects: this.langComp.reconfigure(this._langExt(key)) });
+    this.view.dispatch({
+      effects: [
+        this.langComp.reconfigure(this._langExt(key)),
+        this.guideComp.reconfigure(wantsIndentGuides(key) ? [indentGuidePlugin] : []),
+      ],
+    });
   }
 
   setReadOnly(v) {

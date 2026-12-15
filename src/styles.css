@@ -179,6 +179,10 @@ body[data-theme="light"] {
   /* 「高亮重复行」是视图提示、不是文档内容，所以走蓝：再给一块黄，
      它就和 ==高亮== 抢同一个语义了 */
   --dup-bg: color-mix(in srgb, var(--blue-9) 7%, transparent);
+  /* 缩进参考线（IDEA 式）：只给代码 / JSON 文件的每层缩进画一根 1px 淡灰竖线。
+     浅色用 gray-6：gray-5 在白纸上实测太淡（1x 屏几乎看不见），gray-6 仍是
+     浅灰、但长段文字里能一眼认出层级。⛔ 别用 0.5px（1x 屏被抗锯齿混淡到看不见）。 */
+  --indent-guide: var(--gray-6);
   /* 括号配对：一对括号是「光标在哪一层」的唯一提示，而它是宽度不到 8px 的
      单个字符 —— 半透明底的信息量太低。两轮实测都不行：accent 22% 算出
      rgb(245,210,204)（1.3:1，2026-12-11 报）、blue-9 13% 是一层几乎看不出的
@@ -341,6 +345,8 @@ body[data-theme="dark"] {
      整段的阅读节奏就断了。半透明黄只提亮那一块，字色原样保留。 */
   --mark-bg: color-mix(in srgb, var(--amber-9) 26%, transparent);
   --dup-bg: color-mix(in srgb, var(--blue-9) 10%, transparent);
+  /* 深色下比浅色那侧再亮一档（gray-7），在近黑纸面上才和浅色那侧一样「看得出但不抢戏」 */
+  --indent-guide: var(--gray-7);
   /* 括号配对：与浅色同一套（亮蓝实底 + 深字色）。深色下也不能「暗底 + 浅字」——
      实测那种组合和周围代码块分不出边界，查找高亮那一轮已经踩过。 */
   --bracket-fg: #1c2024;
@@ -1455,9 +1461,34 @@ input[type="search"] { cursor: var(--cur-text), text; }
    不写 color：字色跟着正文走，深色下半透明黄底才不需要反过来改字色。
    圆角只给 2px（比控件小一档）：高亮是「行内的一块底」，方一点更像荧光笔。 */
 /* 高亮重复行：只是视图提示，不动文档。左边 2px 竖线 + 极淡底色，
-   和 ==文字== 的黄底区分开 —— 那个是文档内容的一部分，这个只是「帮你看一眼」。 */
+   和 ==文字== 的黄底区分开 —— 那个是文档内容的一部分，这个只是「帮你看一眼」。
+   ⛔ 用 background-color 而不是 background 简写：`.cm-line.cm-ig` 的缩进参考线
+   画在 background-image 上，简写会把那张图一并清掉（重复行里参考线就断了）。 */
 .cm-line.cm-dup, .wysiwyg .w-block.w-dup {
-  background: var(--dup-bg);
+  background-color: var(--dup-bg);
+}
+
+/* 缩进参考线（IDEA 式）。行级装饰 `.cm-ig` 带两个内联自定义属性：
+     --ig-step   一个缩进单位的宽度（如 2ch / 4ch，由 plain-editor 按文件推断）
+     --ig-count  这一行要画几根线（缩进层级；空白行沿用上下邻行较浅的一级）
+   竖线画在 step、2*step … 到 count*step 为止，用背景渐变铺在文字起点（content-box）
+   上：不增 DOM、不影响选区与光标，长行折行时线段跟着整块行高延续。
+   ⛔ 只铺到缩进结束处（background-size 限宽 + no-repeat），不是贯穿整行的参考栅格。
+   ⛔ 不要写 background-clip: content-box —— 它会把同一元素上的 background-color
+   （当前行高亮、重复行底色）一起裁到内容框，行的左右内边距就不上色了。
+   只设 background-origin 定位图片即可，底色仍按元素整块铺。 */
+.cm-line.cm-ig {
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0,
+    transparent calc(var(--ig-step) - 1px),
+    var(--indent-guide) calc(var(--ig-step) - 1px),
+    var(--indent-guide) var(--ig-step)
+  );
+  background-size: calc(var(--ig-count) * var(--ig-step)) 100%;
+  background-repeat: no-repeat;
+  background-origin: content-box;
+  background-position: 0 0;
 }
 .md mark, .wysiwyg mark {
   background: var(--mark-bg); color: inherit;

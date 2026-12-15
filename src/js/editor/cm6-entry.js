@@ -17,6 +17,7 @@ export { EditorState, Compartment, EditorSelection, StateEffect, StateField } fr
 /* ---- 视图 ---- */
 export {
   EditorView,
+  ViewPlugin,
   Decoration,
   keymap,
   lineNumbers,

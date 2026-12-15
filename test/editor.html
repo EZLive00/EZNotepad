@@ -468,6 +468,99 @@
       plain.load('fresh', '');
       R.push(eq('换文档不会把高亮带到下一篇', plain.viewMarks.length, 0));
 
+      /* ---- 15.6 缩进参考线（IDEA 式，代码 / JSON 文件）----
+         每行按缩进层级画 1px 淡灰竖线：只铺到本行缩进结束处，不是整屏栅格。
+         行级装饰带 --ig-step / --ig-count，线本身是 background-image 渐变。 */
+      plain.scrollTop = 0;
+      const jsonSrc = '{\n  "a": 1,\n  "b": {\n    "c": 2,\n    "d": [\n      3,\n      4\n    ]\n  }\n}';
+      plain.load(jsonSrc, 'json');
+      await tick();
+      const igLines = qa('.cm-line');
+      const igOf = (no) => {
+        const el = igLines[no - 1];
+        if (!el) return null;
+        return {
+          on: el.classList.contains('cm-ig'),
+          step: el.style.getPropertyValue('--ig-step'),
+          count: el.style.getPropertyValue('--ig-count'),
+          bg: getComputedStyle(el).backgroundImage,
+        };
+      };
+      R.push(eq('JSON 2 空格：10 行都渲染出来', igLines.length, 10));
+      R.push(ok('JSON 2 空格：自动识别缩进单位为 2ch',
+        igOf(2) && igOf(2).step === '2ch', igOf(2)));
+      R.push(ok('JSON 2 空格：一级缩进画 1 条线（第 2 行）',
+        igOf(2).on && igOf(2).count === '1', igOf(2)));
+      R.push(ok('JSON 2 空格：二级缩进画 2 条线（第 4 行）',
+        igOf(4).on && igOf(4).count === '2', igOf(4)));
+      R.push(ok('JSON 2 空格：三级缩进画 3 条线（第 6 行）',
+        igOf(6).on && igOf(6).count === '3', igOf(6)));
+      R.push(ok('顶层行（{ 与末尾 }）不画参考线',
+        !igOf(1).on && !igOf(10).on, { l1: igOf(1), l10: igOf(10) }));
+      R.push(ok('参考线由 background-image 渐变绘制，装饰只挂在 .cm-line 自身上（不增 DOM）',
+        igOf(2).bg.includes('repeating-linear-gradient')
+        && qa('.cm-ig').every((e) => e.classList.contains('cm-line')),
+        igOf(2).bg.slice(0, 120)));
+
+      /* 4 空格缩进的代码文件：同一份文本换语言后单位变 4ch，层级按 4 算 */
+      const js4 = 'function f() {\n    const a = 1;\n\n    const b = 2;\n}';
+      plain.load(js4, 'js');
+      await tick();
+      const jl = qa('.cm-line');
+      const jig = (no) => ({
+        on: jl[no - 1]?.classList.contains('cm-ig'),
+        step: jl[no - 1]?.style.getPropertyValue('--ig-step'),
+        count: jl[no - 1]?.style.getPropertyValue('--ig-count'),
+      });
+      R.push(ok('代码 4 空格：识别单位为 4ch，一级缩进 1 条线',
+        jig(2).on && jig(2).step === '4ch' && jig(2).count === '1', jig(2)));
+      R.push(ok('空行沿用上下邻行较浅的一级（参考线穿过空行）',
+        jig(3).on && jig(3).count === '1', jig(3)));
+      R.push(ok('顶层行不画线（function / 末尾 }）',
+        !jig(1).on && !jig(5).on, { l1: jig(1), l5: jig(5) }));
+
+      /* Tab 缩进：按制表位 4 列算，单位同样是 4ch */
+      plain.load('function g() {\n\treturn 1;\n}', 'js');
+      await tick();
+      const tl = qa('.cm-line');
+      R.push(ok('Tab 缩进：按 4 列算成 4ch / 1 条线',
+        tl[1].classList.contains('cm-ig')
+        && tl[1].style.getPropertyValue('--ig-step') === '4ch'
+        && tl[1].style.getPropertyValue('--ig-count') === '1',
+        { step: tl[1].style.getPropertyValue('--ig-step'), count: tl[1].style.getPropertyValue('--ig-count') }));
+
+      /* 非代码类型不画：纯文本、Markdown 源码模式 */
+      plain.load(jsonSrc, 'txt');
+      await tick();
+      R.push(eq('纯文本不画缩进参考线', qa('.cm-ig').length, 0));
+      plain.load(jsonSrc, 'md');
+      await tick();
+      R.push(eq('Markdown 源码模式不画缩进参考线', qa('.cm-ig').length, 0));
+
+      /* 另存为改扩展名：setLanguage 原地切换开关 */
+      plain.load(jsonSrc, 'txt');
+      await tick();
+      const beforeToggle = qa('.cm-ig').length;
+      plain.setLanguage('json');
+      await tick();
+      const afterToggle = qa('.cm-ig').length;
+      R.push(ok('setLanguage 从纯文本切到 JSON 后参考线出现',
+        beforeToggle === 0 && afterToggle > 0, { beforeToggle, afterToggle }));
+      plain.setLanguage('txt');
+      await tick();
+      R.push(eq('setLanguage 切回纯文本后参考线消失', qa('.cm-ig').length, 0));
+
+      /* 实时编辑：补上缩进后装饰跟着更新 */
+      plain.load('{\n"a": 1\n}', 'json');
+      await tick();
+      const editBefore = qa('.cm-ig').length;
+      plain.setSelection(2);
+      plain.insertText('  ');
+      await tick();
+      const editAfter = qa('.cm-ig').length;
+      R.push(ok('编辑补上缩进后参考线即时出现',
+        editBefore === 0 && editAfter > 0, { editBefore, editAfter }));
+
       /* ---- 16. 收尾：恢复一个正常文档，给截图用 ---- */
       plain.load(
         '// CodeMirror 6 接管了纯文本编辑区\n'
