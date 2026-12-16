@@ -166,6 +166,35 @@ try {
   await ev(`document.querySelector('.set-nav [data-page="look"]').click()`);
   ok('切回来页面还在、值没丢',
     (await shownPages()) === 'look' && (await ev(`document.getElementById('setFontSize').textContent`)) === beforeFont);
+
+  /* 重做后的设置页：分类带图标、主题是三张预览卡、开关是自绘滑动开关、
+     快捷键按菜单分组且键位画成键帽、面板高度在四个分类之间不跳 */
+  ok('四个分类各带图标',
+    (await ev(`document.querySelectorAll('.set-nav [data-page] .ico').length`)) === 4);
+  ok('主题是三张预览卡（不是三个文字按钮）',
+    (await ev(`document.querySelectorAll('.set-seg[data-name="theme"] .set-theme-card').length`)) === 3);
+  ok('开关是自绘滑动开关，真 checkbox 仍在 DOM 里',
+    (await ev(`(() => {
+      const i = document.getElementById('setOutline');
+      return !!i && i.nextElementSibling && i.nextElementSibling.classList.contains('set-switch');
+    })()`)) === true);
+  const lookH = await ev(`document.querySelector('.set-panel').getBoundingClientRect().height`);
+  await ev(`document.querySelector('.set-nav [data-page="keys"]').click()`);
+  await sleep(120);
+  const keysH = await ev(`document.querySelector('.set-panel').getBoundingClientRect().height`);
+  ok('切到快捷键页，面板高度不跳', Math.abs(lookH - keysH) < 1, `${lookH} → ${keysH}`);
+  ok('快捷键按菜单分组', (await ev(`document.querySelectorAll('#setKeysList .key-head').length`)) >= 2,
+    String(await ev(`document.querySelectorAll('#setKeysList .key-head').length`)));
+  ok('键位画成键帽（kbd 元素）', (await ev(`document.querySelectorAll('#setKeysList .key-kbd kbd').length`)) >= 10);
+  const allKeyRows = await ev(`document.querySelectorAll('#setKeysList .key-row').length`);
+  await ev(`(() => { const i = document.getElementById('setKeyFilter'); i.value = '加粗'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await sleep(80);
+  const someKeyRows = await ev(`document.querySelectorAll('#setKeysList .key-row').length`);
+  ok('快捷键搜索框能过滤列表', someKeyRows > 0 && someKeyRows < allKeyRows, `${allKeyRows} → ${someKeyRows}`);
+  await ev(`(() => { const i = document.getElementById('setKeyFilter'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await ev(`document.querySelector('.set-nav [data-page="look"]').click()`);
+  await sleep(80);
+
   // 关掉：点底部「完成」
   await ev(`document.querySelector('#dlgFoot button')?.click()`);
   await sleep(120);
@@ -3394,6 +3423,70 @@ try {
       if (t) t.querySelector('.tab-close').click();
     })()`);
     await sleep(400);
+  }
+
+  /* ---- 选区浮动格式条 + Ctrl+R 语义 ---- */
+  {
+    await ev(`window.__snp.newTab('probe-float.md', '# 格式条\\n\\n这一段文字可以被选中。', null)`);
+    await ev(`window.__snp.commands.modeWysiwyg()`);
+    await sleep(500);
+    await ev(`(() => {
+      const b = document.querySelectorAll('.wysiwyg > .w-block')[1];
+      const p = b.querySelector('.w-text') || b;
+      const r = document.createRange(); r.selectNodeContents(p);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      document.dispatchEvent(new Event('selectionchange'));
+    })()`);
+    await sleep(320);
+    const fb = await ev(`(() => {
+      const b = document.getElementById('wysFloat');
+      const r = b.getBoundingClientRect();
+      const sel = getSelection().getRangeAt(0).getBoundingClientRect();
+      return { hidden: b.classList.contains('hidden'), n: b.querySelectorAll('button[data-fmt]').length,
+        top: r.top, bottom: r.bottom, left: r.left, right: r.right,
+        selTop: sel.top, selBottom: sel.bottom, vw: innerWidth, vh: innerHeight };
+    })()`);
+    ok('所见即所得选中文字后浮出格式条（6 个按钮）', !fb.hidden && fb.n === 6, JSON.stringify(fb));
+    ok('格式条完整在视口内，且在选区上方或下方（不压住选区）',
+      fb.left >= 0 && fb.right <= fb.vw && fb.top >= 0 && fb.bottom <= fb.vh
+      && (fb.bottom <= fb.selTop + 1 || fb.top >= fb.selBottom - 1), JSON.stringify(fb));
+
+    /* 真实鼠标点「加粗」：按钮 mousedown 必须 preventDefault，否则选区先塌、格式落不到字上 */
+    const bb = await ev(`(() => { const b = document.querySelector('#wysFloat [data-fmt="bold"]'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: bb.x, y: bb.y, button: 'left', clickCount: 1, buttons: 1 });
+    await sleep(30);
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: bb.x, y: bb.y, button: 'left', clickCount: 1, buttons: 0 });
+    await sleep(320);
+    const fmt = await ev(`(() => {
+      const b = document.querySelectorAll('.wysiwyg > .w-block')[1];
+      const s = getSelection();
+      const bar = document.getElementById('wysFloat');
+      const bold = bar.querySelector('[data-fmt="bold"]');
+      return { html: b.innerHTML, collapsed: s.isCollapsed, barHidden: bar.classList.contains('hidden'),
+        boldOn: bold.classList.contains('on') };
+    })()`);
+    ok('点格式条「加粗」把选区包成粗体', /<(b|strong)[\s>]/i.test(fmt.html), fmt.html.slice(0, 120));
+    ok('点完按钮选区还在、格式条还开着且加粗键点亮', !fmt.collapsed && !fmt.barHidden && fmt.boldOn,
+      JSON.stringify({ collapsed: fmt.collapsed, barHidden: fmt.barHidden, boldOn: fmt.boldOn }));
+
+    await ev(`(() => { const s = getSelection(); s.removeAllRanges(); document.dispatchEvent(new Event('selectionchange')); })()`);
+    await sleep(260);
+    ok('取消选区后格式条自动收起', (await ev(`document.getElementById('wysFloat').classList.contains('hidden')`)) === true);
+
+    /* Ctrl+R：桌面记事本里是「重新载入当前文件」，不是 WebView2 的整页刷新。
+       必须 preventDefault，否则整页重载 + 会话恢复 = 用户看到的「全部页签被刷新」 */
+    await ev(`window.__snp.newTab('probe-ctrlr.md', '内容', null)`);
+    await sleep(180);
+    const prevented = await ev(`(() => {
+      const e = new KeyboardEvent('keydown', { key: 'r', ctrlKey: true, bubbles: true, cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    })()`);
+    await sleep(220);
+    ok('Ctrl+R 被拦下（不落到 WebView2 的整页刷新）', prevented === true);
+    ok('Ctrl+R 走「重新载入」：没有对应文件就提示，页面与标签都还在',
+      (await ev(`!!document.querySelector('.toast') && typeof window.__snp === 'object'`
+        + ` && !!document.querySelector('.tab[data-id]').textContent`)) === true);
   }
 } catch (e) {
   ok('探针执行完成', false, e.message);

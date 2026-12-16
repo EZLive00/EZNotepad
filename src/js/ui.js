@@ -144,7 +144,8 @@ export function contextMenu(x, y, items, { stayOnScroll = false } = {}) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = cls + (it.danger ? ' danger' : '');
-    if (it.disabled) b.disabled = true;
+    b.setAttribute('role', 'menuitem');
+    if (it.disabled) { b.disabled = true; b.setAttribute('aria-disabled', 'true'); }
     // 菜单项文字少，光看「删行」猜不出上下文，靠 title 补一句完整说法
     b.title = (it.hint || it.label) + (it.shortcut ? `　${it.shortcut}` : '');
     /* aria-label 默认取可见文字，但像「默认」这种会在一张菜单里出现两次
@@ -334,6 +335,61 @@ export function contextMenu(x, y, items, { stayOnScroll = false } = {}) {
   menu.style.top = Math.round(top) + 'px';
   menu.style.visibility = '';
 
+  /* ---------- 键盘操作 ----------
+     菜单是鼠标唤起的，但一旦浮上来就得能全键盘走完：↑↓ 在条目之间，
+     ←→ 在横排的一行里换颗药丸（图标条 / 色板 / 档位 / 分段），
+     Home / End 跳首尾，Enter 执行，Esc 关。跳过的只有 disabled 与空行。
+     鼠标划过同样写 .hot —— 两套操作共享同一个「当前项」，不会各走各的。 */
+  const stops = [];
+  Array.from(menu.children).forEach((child) => {
+    if (child.matches('button.ctx-item')) stops.push({ type: 'btn', el: child });
+    else if (child.classList.contains('ctx-row')) {
+      const btns = Array.from(child.querySelectorAll('button.ctx-step-b, button.ctx-pill'));
+      if (btns.length) stops.push({ type: 'row', el: child, btns });
+    }
+  });
+  const enabledOf = (s) => (s.type === 'btn' ? (s.el.disabled ? [] : [s.el]) : s.btns.filter((b) => !b.disabled));
+  const usable = stops.filter((s) => enabledOf(s).length);
+  let hotEl = null;
+  let hotStop = -1;
+  const clearHot = () => {
+    menu.querySelectorAll('.hot').forEach((n) => n.classList.remove('hot'));
+    hotEl = null;
+  };
+  const setHot = (el) => {
+    if (!el) { clearHot(); hotStop = -1; return; }
+    if (hotEl === el) return;
+    clearHot();
+    hotEl = el;
+    el.classList.add('hot');
+    hotStop = usable.findIndex((s) => (s.type === 'btn' ? s.el === el : s.btns.includes(el)));
+    /* 菜单限高后可以滚动：走到视口外的那一项要滚进来。block:'nearest' 让
+       已经可见的项一动不动，免得每按一下整列都跳 */
+    el.scrollIntoView({ block: 'nearest' });
+  };
+  const moveTo = (idx, prefer = 0) => {
+    const list = enabledOf(usable[idx]);
+    setHot(list[Math.min(prefer, list.length - 1)]);
+  };
+  const stepStop = (dir) => {
+    if (!usable.length) return;
+    if (hotStop < 0) { moveTo(dir > 0 ? 0 : usable.length - 1); return; }
+    const next = Math.max(0, Math.min(usable.length - 1, hotStop + dir));
+    if (next !== hotStop) moveTo(next);
+  };
+  const stepInRow = (dir) => {
+    if (hotStop < 0) return;
+    const s = usable[hotStop];
+    if (s.type !== 'row') return;
+    const list = enabledOf(s);
+    const next = list[list.indexOf(hotEl) + dir];
+    if (next) setHot(next);
+  };
+  menu.addEventListener('mouseover', (e) => {
+    const b = e.target.closest && e.target.closest('button.ctx-step-b, button.ctx-pill, button.ctx-item');
+    if (b && !b.disabled) setHot(b);
+  });
+
   /* 别拿 menu.isConnected 当「已经关过了」：外部（或下一份菜单）直接摘掉
      DOM 时它同样为 false，那时监听还得清。用显式标志，且重复调用是安全的。 */
   let closed = false;
@@ -342,7 +398,7 @@ export function contextMenu(x, y, items, { stayOnScroll = false } = {}) {
     closed = true;
     document.removeEventListener('mousedown', off, true);
     document.removeEventListener('keydown', onKey, true);
-    window.removeEventListener('scroll', close, true);
+    window.removeEventListener('scroll', onScroll, true);
     window.removeEventListener('resize', close);
     window.removeEventListener('blur', close);
     menu.remove();
@@ -351,8 +407,26 @@ export function contextMenu(x, y, items, { stayOnScroll = false } = {}) {
   openMenuClose = close;
 
   const off = (e) => { if (!menu.contains(e.target)) close(); };
+  /* 菜单自己滚（限高时）不算「底下的内容动了」—— 否则键盘把项滚进来、
+     或用户滚轮翻长菜单，菜单会在第一次滚动时自己关掉 */
+  const onScroll = (e) => {
+    if (e.target && e.target.nodeType === 1 && menu.contains(e.target)) return;
+    close();
+  };
   const onKey = (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+    /* 步进器的输入框自己吃方向键与 Enter（提交数值），别在半路抢走 */
+    if (e.target && e.target.closest && e.target.closest('.ctx-step')) return;
+    const stop = (fn) => { e.preventDefault(); e.stopPropagation(); fn(); };
+    if (e.key === 'ArrowDown') return stop(() => stepStop(1));
+    if (e.key === 'ArrowUp') return stop(() => stepStop(-1));
+    if (e.key === 'ArrowLeft') return stop(() => stepInRow(-1));
+    if (e.key === 'ArrowRight') return stop(() => stepInRow(1));
+    if (e.key === 'Home') return stop(() => { if (usable.length) moveTo(0); });
+    if (e.key === 'End') return stop(() => { if (usable.length) moveTo(usable.length - 1); });
+    /* Enter 只在已经用键盘 / 鼠标「指到」某项时才算确认：菜单刚弹出还
+       没指向任何一项时，回车多半是想在正文里换行，别替他执行第一项 */
+    if (e.key === 'Enter' && hotEl) return stop(() => hotEl.click());
   };
 
   setTimeout(() => {
@@ -367,7 +441,7 @@ export function contextMenu(x, y, items, { stayOnScroll = false } = {}) {
        也会滚），紧接着点按钮，菜单会在一帧后被那条迟到的 scroll 收掉，
        表现成「点了没反应」。这种菜单传 stayOnScroll。 */
     if (!stayOnScroll) {
-      window.addEventListener('scroll', close, true);
+      window.addEventListener('scroll', onScroll, true);
       window.addEventListener('resize', close);
     }
     window.addEventListener('blur', close);

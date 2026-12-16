@@ -1107,7 +1107,8 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
       && editorSrc.includes('lines >= STICKY_MIN_LINES')
       && editorSrc.includes('spanPx >= sc.clientHeight * STICKY_MIN_VIEW_RATIO'));
   ok('设置页有开关，改了立刻生效',
-    app.includes('id="setStickyLine"') && app.includes('plain.setSticky(settings.stickyLine)')
+    app.includes("toggle('setStickyLine'") && app.includes("box.querySelector('#setStickyLine').onchange")
+      && app.includes('plain.setSticky(settings.stickyLine)')
       && editorSrc.includes('setSticky(on) { this.sticky.setEnabled(on); }'));
 
   /* ---------- 编辑 ⇄ 预览的右上角快捷按钮 ---------- */

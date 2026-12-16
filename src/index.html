@@ -111,6 +111,10 @@
       <path d="M17.5 10.5c1.7-1 3.5 0 3.5 1.5a2 2 0 0 1-2 2" />
       <path d="M17 17.5c2 1.5 4 .3 4-1.5a2 2 0 0 0-2-2" />
     </symbol>
+    <symbol id="i-highlighter" viewBox="0 0 24 24">
+      <path d="m9 11-6 6v3h9l3-3" />
+      <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
+    </symbol>
     <symbol id="i-image" viewBox="0 0 24 24">
       <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
       <circle cx="9" cy="9" r="2" />
@@ -137,6 +141,17 @@
       <line x1="19" x2="10" y1="4" y2="4" />
       <line x1="14" x2="5" y1="20" y2="20" />
       <line x1="15" x2="9" y1="4" y2="20" />
+    </symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24">
+      <path d="M10 8h.01" />
+      <path d="M12 12h.01" />
+      <path d="M14 8h.01" />
+      <path d="M16 12h.01" />
+      <path d="M18 8h.01" />
+      <path d="M6 8h.01" />
+      <path d="M7 16h10" />
+      <path d="M8 12h.01" />
+      <rect width="20" height="16" x="2" y="4" rx="2" />
     </symbol>
     <symbol id="i-link" viewBox="0 0 24 24">
       <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
@@ -574,6 +589,18 @@
 
   <!-- 块类型菜单：点行首手柄弹出，和顶栏菜单共用同一套命令 -->
   <div class="w-bmenu hidden" id="wBlockMenu" role="menu"></div>
+
+  <!-- 所见即所得里选中文字时浮出的格式条。按钮都是 mousedown 阻止默认行为，
+       选区不会丢；定宽 6 键 + 中间一条分隔线（行内格式 / 链接与高亮） -->
+  <div class="wys-float hidden" id="wysFloat" role="toolbar" aria-label="文字格式" data-i18n-aria="文字格式">
+    <button type="button" data-fmt="bold" aria-label="加粗" data-i18n-aria="加粗" title="加粗" data-i18n-title="加粗"><svg class="ico" aria-hidden="true"><use href="#i-bold" /></svg></button>
+    <button type="button" data-fmt="italic" aria-label="斜体" data-i18n-aria="斜体" title="斜体" data-i18n-title="斜体"><svg class="ico" aria-hidden="true"><use href="#i-italic" /></svg></button>
+    <button type="button" data-fmt="strike" aria-label="删除线" data-i18n-aria="删除线" title="删除线" data-i18n-title="删除线"><svg class="ico" aria-hidden="true"><use href="#i-strikethrough" /></svg></button>
+    <button type="button" data-fmt="code" aria-label="行内代码" data-i18n-aria="行内代码" title="行内代码" data-i18n-title="行内代码"><svg class="ico" aria-hidden="true"><use href="#i-code" /></svg></button>
+    <span class="wys-float-sep" aria-hidden="true"></span>
+    <button type="button" data-fmt="link" aria-label="链接" data-i18n-aria="链接" title="链接" data-i18n-title="链接"><svg class="ico" aria-hidden="true"><use href="#i-link" /></svg></button>
+    <button type="button" data-fmt="highlight" aria-label="高亮" data-i18n-aria="高亮" title="高亮" data-i18n-title="高亮"><svg class="ico" aria-hidden="true"><use href="#i-highlighter" /></svg></button>
+  </div>
 
   <div class="toast-wrap" id="toasts"></div>
 

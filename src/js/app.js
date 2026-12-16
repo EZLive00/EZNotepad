@@ -83,6 +83,7 @@ const el = {
   whAdd: $('whAdd'),
   whMenu: $('whMenu'),
   wBlockMenu: $('wBlockMenu'),
+  wysFloat: $('wysFloat'),
   sideOutline: $('sideOutline'),
   sideFiles: $('sideFiles'),
   sideTabs: [...document.querySelectorAll('.side-tab')],
@@ -1935,92 +1936,168 @@ function showSettings() {
   box.className = 'set-panel';
   /* 面板里的文案一律写 data-i18n + 中文兜底，末尾 applyDom(box) 统一翻。
      这样换语言时同一个 applyDom 能把开着的面板就地刷掉，不用关掉重开。 */
-  const seg = (name, opts, cur) => `<div class="set-seg" data-name="${name}">${
-    opts.map(([v, l]) => `<button type="button" data-v="${v}" data-i18n="${l}" class="${v === cur ? 'on' : ''}">${l}</button>`).join('')
-  }</div>`;
-
   const langOpts = ['auto'].concat(LANGS.map((l) => l.code)).map((c) => {
     const name = c === 'auto' ? '跟随系统' : (LANGS.find((l) => l.code === c) || {}).name || c;
     return `<option value="${c}"${c === settings.lang ? ' selected' : ''}${c === 'auto' ? ' data-i18n="跟随系统"' : ''}>${name}</option>`;
   }).join('');
 
+  /* 主题不再是一排文字按钮：三张「小窗口」直接预览浅色 / 深色 / 跟随系统，
+     点之前就看得到结果。外面仍是 .set-seg[data-name="theme"]，测试与复位
+     逻辑照旧认它 */
+  const themeCard = (v, label, on) => `
+    <button type="button" data-v="${v}" class="${on ? 'on' : ''}">
+      <span class="set-theme-card" aria-hidden="true">
+        <span class="set-theme-win"><span class="set-theme-bar"></span><span class="set-theme-line"></span><span class="set-theme-line short"></span></span>
+      </span>
+      <span class="set-theme-name" data-i18n="${label}">${label}</span>
+    </button>`;
+
+  /* 开关行：真正的 checkbox 还在 DOM 里（.checked 与 change 事件照旧），
+     只是视觉上藏起来，由紧邻的 .set-switch 画成滑动开关 */
+  const toggle = (id, label, desc, checked) => `
+    <label class="set-item set-toggle">
+      <span class="set-item-text">
+        <span class="set-name" data-i18n="${label}">${label}</span>
+        <span class="set-desc" data-i18n="${desc}">${desc}</span>
+      </span>
+      <input type="checkbox" id="${id}"${checked ? ' checked' : ''} />
+      <span class="set-switch" aria-hidden="true"></span>
+    </label>`;
+
   box.innerHTML = `
-    <nav class="set-nav" role="tablist">
-      <button type="button" class="set-tab on" data-page="look" data-i18n="外观">外观</button>
-      <button type="button" class="set-tab" data-page="ui" data-i18n="界面">界面</button>
-      <button type="button" class="set-tab" data-page="file" data-i18n="文件">文件</button>
-      <button type="button" class="set-tab" data-page="keys" data-i18n="快捷键">快捷键</button>
+    <nav class="set-nav" role="tablist" aria-orientation="vertical">
+      <button type="button" class="set-tab on" data-page="look" role="tab" aria-selected="true">
+        ${svgIco('sun')}<span data-i18n="外观">外观</span>
+      </button>
+      <button type="button" class="set-tab" data-page="ui" role="tab" aria-selected="false">
+        ${svgIco('columns-2')}<span data-i18n="界面">界面</span>
+      </button>
+      <button type="button" class="set-tab" data-page="file" role="tab" aria-selected="false">
+        ${svgIco('folder')}<span data-i18n="文件">文件</span>
+      </button>
+      <button type="button" class="set-tab" data-page="keys" role="tab" aria-selected="false">
+        ${svgIco('keyboard')}<span data-i18n="快捷键">快捷键</span>
+      </button>
       <div class="set-nav-fill"></div>
       <button type="button" class="mini ghost" id="setReset" data-i18n="恢复默认设置">恢复默认设置</button>
     </nav>
 
     <div class="set-body">
       <section class="set-page" data-page="look">
-        <div class="set-group">
-          <div class="set-label" data-i18n="主题">主题</div>
-          ${seg('theme', [['auto', '跟随系统'], ['light', '浅色'], ['dark', '深色']], settings.theme)}
-        </div>
+        <header class="set-hero">
+          <h3 class="set-title" data-i18n="外观">外观</h3>
+          <p class="set-sub" data-i18n="主题、字号与阅读宽度，改完立刻生效。">主题、字号与阅读宽度，改完立刻生效。</p>
+        </header>
 
         <div class="set-group">
-          <div class="set-label" data-i18n="字号">字号</div>
-          <div class="set-zoom">
-            <button type="button" class="set-step" data-zoom="-1" title="缩小" data-i18n-title="缩小">−</button>
-            <span class="set-value" id="setFontSize">${settings.fontSize} px</span>
-            <button type="button" class="set-step" data-zoom="1" title="放大" data-i18n-title="放大">+</button>
-            <button type="button" class="set-link" id="setFontReset" data-i18n="重置">重置</button>
+          <div class="set-label" data-i18n="主题">主题</div>
+          <div class="set-seg set-theme-seg" data-name="theme">
+            ${themeCard('auto', '跟随系统', settings.theme === 'auto')}
+            ${themeCard('light', '浅色', settings.theme === 'light')}
+            ${themeCard('dark', '深色', settings.theme === 'dark')}
           </div>
         </div>
 
-        <div class="set-group">
-          <div class="set-label" data-i18n="正文宽度">正文宽度</div>
-          <div class="set-zoom">
-            <button type="button" class="set-step" data-rw="-1" title="变窄" data-i18n-title="变窄">−</button>
-            <span class="set-value" id="setReadWidth">${settings.readWidth} px</span>
-            <button type="button" class="set-step" data-rw="1" title="变宽" data-i18n-title="变宽">+</button>
+        <div class="set-card">
+          <div class="set-item">
+            <div class="set-item-text">
+              <span class="set-name" data-i18n="字号">字号</span>
+              <span class="set-desc" data-i18n="调整界面文字大小">调整界面文字大小</span>
+            </div>
+            <div class="set-zoom">
+              <button type="button" class="set-step" data-zoom="-1" title="缩小" data-i18n-title="缩小">−</button>
+              <span class="set-value" id="setFontSize">${settings.fontSize} px</span>
+              <button type="button" class="set-step" data-zoom="1" title="放大" data-i18n-title="放大">+</button>
+            </div>
+            <button type="button" class="set-link" id="setFontReset" data-i18n="重置">重置</button>
+          </div>
+          <div class="set-item">
+            <div class="set-item-text">
+              <span class="set-name" data-i18n="正文宽度">正文宽度</span>
+              <span class="set-desc" data-i18n="限制正文行宽，长文更好读">限制正文行宽，长文更好读</span>
+            </div>
+            <div class="set-zoom">
+              <button type="button" class="set-step" data-rw="-1" title="变窄" data-i18n-title="变窄">−</button>
+              <span class="set-value" id="setReadWidth">${settings.readWidth} px</span>
+              <button type="button" class="set-step" data-rw="1" title="变宽" data-i18n-title="变宽">+</button>
+            </div>
             <button type="button" class="set-link" id="setReadReset" data-i18n="重置">重置</button>
           </div>
         </div>
       </section>
 
       <section class="set-page hidden" data-page="ui">
+        <header class="set-hero">
+          <h3 class="set-title" data-i18n="界面">界面</h3>
+          <p class="set-sub" data-i18n="界面语言与窗口布局。">界面语言与窗口布局。</p>
+        </header>
+
         <div class="set-group">
           <div class="set-label" data-i18n="语言">语言</div>
-          <select class="set-select" id="setLang">${langOpts}</select>
+          <div class="set-card">
+            <div class="set-item">
+              <div class="set-item-text">
+                <span class="set-name" data-i18n="界面语言">界面语言</span>
+              </div>
+              <div class="set-select-wrap">
+                <select class="set-select" id="setLang">${langOpts}</select>
+                ${svgIco('chevron-down')}
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="set-group">
           <div class="set-label" data-i18n="布局">布局</div>
-          <label class="set-row"><input type="checkbox" id="setOutline" ${settings.outlineVisible ? 'checked' : ''} /> <span data-i18n="显示侧栏">显示侧栏</span></label>
-          <label class="set-row"><input type="checkbox" id="setSplit" ${settings.layout === 'split' ? 'checked' : ''} /> <span data-i18n="双栏">双栏</span></label>
-          <label class="set-row"><input type="checkbox" id="setStickyLine" ${settings.stickyLine ? 'checked' : ''} /> <span data-i18n="悬浮显示外层声明">悬浮显示外层声明</span></label>
-          <div class="set-hint" data-i18n="滚进长代码块内部时，在顶部浮一条外层声明。一屏能看完的段落不显示。">滚进长代码块内部时，在顶部浮一条外层声明。一屏能看完的段落不显示。</div>
-        </div>
-      </section>
-
-      <section class="set-page hidden" data-page="file">
-        <div class="set-group">
-          <div class="set-label" data-i18n="写入">写入</div>
-          <label class="set-row"><input type="checkbox" id="setAutoSave" ${settings.autoSave ? 'checked' : ''} /> <span data-i18n="自动保存">自动保存</span></label>
-          <label class="set-row"><input type="checkbox" id="setWatch" ${settings.watchFiles !== false ? 'checked' : ''} /> <span data-i18n="监听外部修改">监听外部修改</span></label>
-        </div>
-
-        <div class="set-group">
-          <div class="set-label" data-i18n="工作文件夹">工作文件夹</div>
-          <div class="set-row folder">
-            <span class="set-folder" id="setFolder"></span>
-            <button type="button" class="mini" id="setPickFolder" data-i18n="添加…">添加…</button>
-            <button type="button" class="mini ghost" id="setClearFolder" data-i18n="全部移除">全部移除</button>
+          <div class="set-card">
+            ${toggle('setOutline', '显示侧栏', '在左侧显示大纲与文件树', settings.outlineVisible)}
+            ${toggle('setSplit', '双栏', '在编辑区旁并排显示预览', settings.layout === 'split')}
+            ${toggle('setStickyLine', '悬浮显示外层声明', '滚进长代码块内部时，在顶部浮一条外层声明。一屏能看完的段落不显示。', settings.stickyLine)}
           </div>
         </div>
       </section>
 
-      <section class="set-page hidden" data-page="keys">
+      <section class="set-page hidden" data-page="file">
+        <header class="set-hero">
+          <h3 class="set-title" data-i18n="文件">文件</h3>
+          <p class="set-sub" data-i18n="保存方式、磁盘监听与工作文件夹。">保存方式、磁盘监听与工作文件夹。</p>
+        </header>
+
         <div class="set-group">
-          <div class="set-label" data-i18n="快捷键">快捷键</div>
+          <div class="set-label" data-i18n="写入">写入</div>
+          <div class="set-card">
+            ${toggle('setAutoSave', '自动保存', '文字修改后自动写回磁盘', settings.autoSave)}
+            ${toggle('setWatch', '监听外部修改', '文件被其他程序改动时提示重新载入', settings.watchFiles !== false)}
+          </div>
+        </div>
+
+        <div class="set-group">
+          <div class="set-group-head">
+            <span class="set-label" data-i18n="工作文件夹">工作文件夹</span>
+            <div class="set-group-act">
+              <button type="button" class="mini" id="setPickFolder" data-i18n="添加…">添加…</button>
+              <button type="button" class="mini ghost" id="setClearFolder" data-i18n="全部移除">全部移除</button>
+            </div>
+          </div>
+          <div class="set-card" id="setFolders"></div>
+        </div>
+      </section>
+
+      <section class="set-page hidden" data-page="keys">
+        <header class="set-hero">
+          <h3 class="set-title" data-i18n="快捷键">快捷键</h3>
+          <p class="set-sub" data-i18n="所有命令的当前键位，可按习惯更改。">所有命令的当前键位，可按习惯更改。</p>
+        </header>
+
+        <div class="set-keytools">
+          <div class="set-search">
+            ${svgIco('search')}
+            <input type="text" id="setKeyFilter" class="set-search-input" placeholder="搜索命令…" data-i18n-ph="搜索命令…" data-i18n-aria="搜索命令…" aria-label="搜索命令…" autocomplete="off" spellcheck="false" />
+          </div>
           <!-- 说明放在列表上方：列表要滚，放在下面就永远在视野之外 -->
           <div class="set-hint" data-i18n="按下新组合键即生效，Esc 取消。">按下新组合键即生效，Esc 取消。</div>
-          <div class="keys-list" id="setKeysList"></div>
         </div>
+        <div class="keys-wrap" id="setKeysList"></div>
       </section>
     </div>
   `;
@@ -2029,28 +2106,79 @@ function showSettings() {
   /* 左分类 + 右内容：切换只是隐藏/显示整段 DOM —— 所有 input 都还在原处，
      改哪一项都即时生效（这个面板本来就没有「确定」按钮）。 */
   const showPage = (id) => {
-    box.querySelectorAll('.set-nav [data-page]').forEach((b) => b.classList.toggle('on', b.dataset.page === id));
+    box.querySelectorAll('.set-nav [data-page]').forEach((b) => {
+      const on = b.dataset.page === id;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
     box.querySelectorAll('.set-page').forEach((p) => p.classList.toggle('hidden', p.dataset.page !== id));
     const body = box.querySelector('.set-body');
     if (body) body.scrollTop = 0;
   };
-  box.querySelector('.set-nav').onclick = (e) => {
+  const nav = box.querySelector('.set-nav');
+  nav.onclick = (e) => {
     const b = e.target.closest('[data-page]');
     if (b) showPage(b.dataset.page);
   };
+  /* 分类栏按 tablist 的惯例走：↑↓ 循环换页，Home / End 跳首尾 */
+  nav.addEventListener('keydown', (e) => {
+    const tabs = [...nav.querySelectorAll('[data-page]')];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    let n = -1;
+    if (e.key === 'ArrowDown') n = (i + 1) % tabs.length;
+    else if (e.key === 'ArrowUp') n = (i - 1 + tabs.length) % tabs.length;
+    else if (e.key === 'Home') n = 0;
+    else if (e.key === 'End') n = tabs.length - 1;
+    if (n < 0) return;
+    e.preventDefault();
+    tabs[n].focus();
+    showPage(tabs[n].dataset.page);
+  });
 
+  /* 工作文件夹：每个根单独一行、单独可移除（树那边的「×」是同一个动作）。
+     以前只显示「N 个文件夹」，想拿掉其中一个得关掉设置去侧栏找 */
   const paintFolder = () => {
-    const n = box.querySelector('#setFolder');
-    if (!n) return;
+    const wrap = box.querySelector('#setFolders');
+    if (!wrap) return;
     const list = settings.folders || [];
-    n.textContent = !list.length ? tt('未打开文件夹')
-      : list.length === 1 ? list[0]
-        : tt('{n} 个文件夹', { n: list.length });
-    n.title = list.join('\n');        // 多个根时把完整路径列出来
-    n.classList.toggle('faint', !list.length);
+    wrap.innerHTML = '';
+    if (!list.length) {
+      const em = document.createElement('div');
+      em.className = 'set-folder-empty';
+      em.setAttribute('data-i18n', '未打开文件夹');
+      em.textContent = tt('未打开文件夹');
+      wrap.appendChild(em);
+    } else {
+      list.forEach((p) => {
+        const row = document.createElement('div');
+        row.className = 'set-folder-row';
+        row.title = p;
+        const ic = document.createElement('span');
+        ic.className = 'set-folder-ico';
+        ic.innerHTML = svgIco('folder');
+        const name = document.createElement('span');
+        name.className = 'set-folder-path';
+        name.textContent = p;
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.className = 'set-folder-x';
+        x.innerHTML = svgIco('x');
+        x.title = tt('从侧栏移除（磁盘上的文件不动）');
+        x.setAttribute('aria-label', tt('从侧栏移除（磁盘上的文件不动）'));
+        x.onclick = async () => { await tree.removeRoot(p); paintFolder(); };
+        row.append(ic, name, x);
+        wrap.appendChild(row);
+      });
+    }
+    const clr = box.querySelector('#setClearFolder');
+    if (clr) clr.disabled = !list.length;
   };
   paintFolder();
   paintKeyList(box.querySelector('#setKeysList'));
+
+  const keyFilter = box.querySelector('#setKeyFilter');
+  if (keyFilter) keyFilter.addEventListener('input', () => paintKeyList(box.querySelector('#setKeysList')));
 
   box.querySelector('#setLang').onchange = (e) => {
     settings.lang = e.target.value;
@@ -2149,11 +2277,12 @@ function showSettings() {
     paintKeyList(box.querySelector('#setKeysList'));
     box.querySelector('#setFontSize').textContent = `${settings.fontSize} px`;
     box.querySelector('#setReadWidth').textContent = `${settings.readWidth} px`;
-    box.querySelectorAll('.set-seg[data-name="theme"] button').forEach((x) => x.classList.toggle('on', x.dataset.v === 'auto'));
+    box.querySelectorAll('.set-seg[data-name="theme"] button').forEach((x) => x.classList.toggle('on', x.dataset.v === DEFAULTS.theme));
     box.querySelector('#setOutline').checked = true;
     box.querySelector('#setSplit').checked = false;
     box.querySelector('#setStickyLine').checked = DEFAULTS.stickyLine === true;
     box.querySelector('#setAutoSave').checked = true;
+    box.querySelector('#setWatch').checked = DEFAULTS.watchFiles !== false;
     box.querySelector('#setLang').value = settings.lang;
     applyLang();
     toast(tt('已恢复默认设置'));
@@ -4769,7 +4898,7 @@ const menuTree = () => [
       { id: 'exportPdf', label: tt('导出 PDF'), kbd: 'Ctrl+P', disabled: () => !hasTab() },
       { id: 'exportHtml', label: tt('导出网页（HTML）'), disabled: () => !hasTab() },
       { id: 'history', label: tt('历史版本'), disabled: () => !hasTab() },
-      { id: 'reload', label: tt('重新载入'), disabled: () => !hasTab() },
+      { id: 'reload', label: tt('重新载入'), kbd: 'Ctrl+R', disabled: () => !hasTab() },
       { sep: true },
       { id: 'closeTab', label: tt('关闭标签'), kbd: 'Ctrl+W', disabled: () => !canCloseActive() },
       /* 速记的其它辅助动作（插入时间 / 显示 / 复制路径）已经删掉：
@@ -5780,6 +5909,115 @@ function setupBlockHandle() {
   }, true);
 }
 
+/* ---------------- 所见即所得：选区浮动格式条 ----------------
+   选了字之后，格式只能走右键菜单或背快捷键 —— 右键里还分文字 / 段落 / 表格
+   三套菜单，想加粗得先找对区域。这里在选区上方浮一条 6 键工具条：
+   加粗 / 斜体 / 删除线 / 行内代码 / 链接 / 高亮，点一下即生效。
+   不抢焦点：按钮 mousedown 一律 preventDefault，选区原封不动留在正文里。 */
+let wysFloatRaf = 0;
+let wysFloatDown = false;     // 正在拖选：松手之前不弹，免得压在拖选终点下面
+/* 只有纯文字块才配行内格式；代码块、公式、表格、分割线、图片块都不弹
+   （表格里的行内格式仍可走右键菜单，那里知道「单格内才允许」） */
+const WYS_FLOAT_KINDS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'bq']);
+
+function checkWysFloat() {
+  const bar = el.wysFloat;
+  if (!bar) return;
+  const hide = () => bar.classList.add('hidden');
+  const t = activeTab();
+  if (!isWysMode() || blockMenuOpen() || wysFloatDown
+      || !t || t.mode !== 'wysiwyg' || renderedTabId !== t.id) { hide(); return; }
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount || sel.isCollapsed) { hide(); return; }
+  const range = sel.getRangeAt(0);
+  if (!String(sel).trim()) { hide(); return; }
+  const elOf = (n) => (n && n.nodeType === 1 ? n : (n ? n.parentElement : null));
+  const from = elOf(range.startContainer);
+  const to = elOf(range.endContainer);
+  const root = el.wysiwyg;
+  if (!from || !to || !root.contains(from) || !root.contains(to)) { hide(); return; }
+  const b1 = from.closest('.w-block');
+  const b2 = to.closest('.w-block');
+  /* 跨块选区没有自洽的行内格式语义（包进去会把块结构拆散）—— 不弹 */
+  if (!b1 || b1 !== b2 || !WYS_FLOAT_KINDS.has(b1.dataset.type || '')) { hide(); return; }
+
+  /* 当前选区命中的格式点亮：已经加粗的字再点一次就是取消 */
+  const inTag = (q) => !!(from.closest(q) || to.closest(q));
+  const state = {
+    bold: inTag('b, strong'),
+    italic: inTag('i, em'),
+    strike: inTag('s, strike, del'),
+    code: inTag('code'),
+    link: inTag('a'),
+    highlight: inTag('mark'),
+  };
+  bar.querySelectorAll('button[data-fmt]').forEach((b) => {
+    const on = !!state[b.dataset.fmt];
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+
+  /* 先摘 hidden 再量尺寸（量隐藏元素拿到 0）；定位一律 fixed + 视口坐标 */
+  bar.classList.remove('hidden');
+  const rect = range.getBoundingClientRect();
+  if (!rect || (!rect.width && !rect.height)) { hide(); return; }
+  const pad = 8;
+  const bw = bar.offsetWidth || 218;
+  const bh = bar.offsetHeight || 34;
+  let left = rect.left + rect.width / 2 - bw / 2;
+  left = Math.max(pad, Math.min(window.innerWidth - pad - bw, left));
+  let top = rect.top - bh - 9;
+  if (top < pad) top = rect.bottom + 9;        // 上方放不下 → 翻到选区下方
+  if (top + bh > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - pad - bh);
+  bar.style.left = `${Math.round(left)}px`;
+  bar.style.top = `${Math.round(top)}px`;
+}
+
+function scheduleWysFloat() {
+  if (wysFloatRaf) return;
+  wysFloatRaf = requestAnimationFrame(() => {
+    wysFloatRaf = 0;
+    checkWysFloat();
+  });
+}
+
+function setupWysFloat() {
+  const bar = el.wysFloat;
+  if (!bar) return;
+  const run = {
+    bold: () => commands.bold(),
+    italic: () => commands.italic(),
+    strike: () => commands.strike(),
+    code: () => commands.inlineCode(),
+    link: () => commands.link(),
+    highlight: () => commands.highlight(),
+  };
+  bar.querySelectorAll('button[data-fmt]').forEach((b) => {
+    b.addEventListener('mousedown', (e) => e.preventDefault());   // 保住选区
+    b.onclick = () => {
+      const fn = run[b.dataset.fmt];
+      if (!fn) return;
+      fn();
+      scheduleWysFloat();
+    };
+  });
+  document.addEventListener('selectionchange', scheduleWysFloat);
+  el.wysiwyg.addEventListener('mousedown', () => { wysFloatDown = true; scheduleWysFloat(); });
+  document.addEventListener('mouseup', () => {
+    if (!wysFloatDown) return;
+    wysFloatDown = false;
+    scheduleWysFloat();
+  });
+  /* Esc 只收起浮条，不动选区也不拦事件（块菜单 / 专注模式另有自己的 Esc） */
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !bar.classList.contains('hidden')) bar.classList.add('hidden');
+  }, true);
+  /* 滚动 / 改窗口大小 / 失焦：浮条和选区会错位，先收起来 */
+  el.wysiwyg.addEventListener('scroll', () => bar.classList.add('hidden'), { passive: true });
+  window.addEventListener('resize', () => bar.classList.add('hidden'));
+  window.addEventListener('blur', () => bar.classList.add('hidden'));
+}
+
 /* ---------------- 事件绑定 ---------------- */
 
 /** 块选中态的右键菜单：只作用于选中的那几块。
@@ -6314,9 +6552,14 @@ function openPalette() {
   const heads = paletteHeadings();
   const wrap = document.createElement('div');
   wrap.className = 'palette';
-  wrap.innerHTML = `<div class="palette-box" role="dialog" aria-label="${tt('命令面板')}">
-      <input class="palette-input" placeholder="${tt('搜索命令、文件或标题…')}" spellcheck="false">
-      <div class="palette-list"></div>
+  wrap.innerHTML = `<div class="palette-box" role="dialog" aria-modal="true" aria-label="${tt('命令面板')}">
+      <div class="palette-search">
+        <svg class="ico" aria-hidden="true"><use href="#i-search" /></svg>
+        <input class="palette-input" placeholder="${tt('搜索命令、文件或标题…')}" spellcheck="false" autocomplete="off" aria-label="${tt('搜索命令、文件或标题…')}">
+        <kbd class="palette-esc">Esc</kbd>
+      </div>
+      <div class="palette-list" role="listbox"></div>
+      <div class="palette-foot">${tt('↑↓ 选择 · Enter 执行 · Esc 关闭')}</div>
     </div>`;
   const input = wrap.querySelector('.palette-input');
   const list = wrap.querySelector('.palette-list');
@@ -6326,7 +6569,10 @@ function openPalette() {
   /** 现在高亮的是第几个**可执行行**（分组小标题不算行，不能被选中） */
   const mark = () => {
     const els = [...list.querySelectorAll('.palette-item')];
-    els.forEach((c, i) => c.classList.toggle('on', i === sel));
+    els.forEach((c, i) => {
+      c.classList.toggle('on', i === sel);
+      c.setAttribute('aria-selected', i === sel ? 'true' : 'false');
+    });
     els[sel]?.scrollIntoView({ block: 'nearest' });
   };
 
@@ -6347,7 +6593,7 @@ function openPalette() {
     if (sel >= rows.length) sel = Math.max(0, rows.length - 1);
     list.innerHTML = '';
     if (!rows.length) {
-      list.innerHTML = '<div class="palette-empty">' + tt('没有匹配的命令') + '</div>';
+      list.innerHTML = '<div class="palette-empty">' + svgIco('search') + '<span>' + tt('没有匹配的命令') + '</span></div>';
       return;
     }
     let lastGroup = '';
@@ -6365,8 +6611,13 @@ function openPalette() {
       row.type = 'button';
       row.className = 'palette-item' + (i === sel ? ' on' : '') + (it.off ? ' off' : '');
       row.dataset.kind = it.kind || '';
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', i === sel ? 'true' : 'false');
       if (it.hint) row.title = it.hint;
-      row.innerHTML = '<span class="p-label"></span><span class="p-kbd"></span>';
+      /* 每类结果带一个轻量图标：文件 / 标题 / 命令 一眼分得开，不用先读后缀 */
+      const KIND_ICO = { file: 'file-text', head: 'heading-1', cmd: 'chevron-right' };
+      row.innerHTML = '<span class="p-ico">' + svgIco(KIND_ICO[it.kind] || 'chevron-right') + '</span>'
+        + '<span class="p-label"></span><span class="p-kbd"></span>';
       row.querySelector('.p-label').textContent = it.label;
       row.querySelector('.p-kbd').textContent = it.kbd || '';
       row.addEventListener('mouseenter', () => { sel = i; mark(); });
@@ -6387,6 +6638,8 @@ function openPalette() {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); sel = Math.min(sel + 1, rows.length - 1); mark(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); sel = Math.max(sel - 1, 0); mark(); }
+    else if (e.key === 'Home') { e.preventDefault(); e.stopPropagation(); sel = 0; mark(); }
+    else if (e.key === 'End') { e.preventDefault(); e.stopPropagation(); sel = Math.max(0, rows.length - 1); mark(); }
     else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); run(sel); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePalette(); }
   });
@@ -6463,19 +6716,65 @@ function customKeysOf(id) {
   return Object.keys(keymap()).filter((c) => keymap()[c] === id);
 }
 
+const escHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/** 快捷键文字 → 键帽。
+ *  纯按键串（Ctrl+Shift+S、F8 / F7）按 + 与 / 拆成一颗颗 <kbd>；
+ *  带中文说明的条目（「菜单：插入 → 目录」「Ctrl / ⌘ + 点击目录里的条目」）
+ *  不拆，整句按普通文字排 —— 把中文塞进键帽只会更难看懂。 */
+function keycapHTML(text) {
+  const s = String(text || '');
+  if (!s) return '';
+  if (/[\u3400-\u9fff]/.test(s)) return `<span class="key-plain">${escHtml(s)}</span>`;
+  return s.split(/(\s*[+＋]\s*|\s*[\/／]\s*)/).map((part) => {
+    if (!part) return '';
+    if (/^\s*[+＋]\s*$/.test(part)) return '<span class="key-plus">+</span>';
+    if (/^\s*[\/／]\s*$/.test(part)) return '<span class="key-or">/</span>';
+    return `<kbd>${escHtml(part.trim())}</kbd>`;
+  }).join('');
+}
+
+/** 按菜单分组画快捷键表；搜索框存在时按命令名 / 键位实时过滤。
+ *  组标题用菜单名（文件 / 编辑 / 视图…），四十多行不再是一堵平墙。 */
 function paintKeyList(list) {
-  const rows = keyRows();
+  if (!list) return;
+  const sel = document.getElementById('setKeyFilter');
+  const q = sel ? sel.value.trim().toLowerCase() : '';
+  const rows = keyRows().filter((r) => !q
+    || r.label.toLowerCase().includes(q)
+    || String(r.kbd).toLowerCase().includes(q)
+    || customKeysOf(r.id).some((c) => comboToKbd(c).toLowerCase().includes(q)));
   list.innerHTML = '';
+  if (!rows.length) {
+    const empty = document.createElement('div');
+    empty.className = 'key-empty';
+    empty.textContent = tt('没有找到匹配项');
+    list.appendChild(empty);
+    return;
+  }
+  let group = '';
+  let host = null;
   for (const r of rows) {
+    if (r.group !== group) {
+      group = r.group;
+      const g = document.createElement('div');
+      g.className = 'keys-group';
+      const h = document.createElement('div');
+      h.className = 'key-head';
+      h.textContent = r.group || '';
+      host = document.createElement('div');
+      host.className = 'keys-list';
+      g.append(h, host);
+      list.appendChild(g);
+    }
     const mine = customKeysOf(r.id);
     const row = document.createElement('div');
     row.className = 'key-row';
     row.innerHTML = '<span class="key-name"></span><span class="key-kbd"></span>';
     row.querySelector('.key-name').textContent = r.label.replace(/…$/, '');
-    row.querySelector('.key-kbd').textContent = mine.length
-      ? mine.map(comboToKbd).join(' / ')
-      : r.kbd;
-    row.querySelector('.key-kbd').classList.toggle('custom', mine.length > 0);
+    const kbd = row.querySelector('.key-kbd');
+    kbd.innerHTML = keycapHTML(mine.length ? mine.map(comboToKbd).join(' / ') : r.kbd);
+    kbd.classList.toggle('custom', mine.length > 0);
 
     const rec = document.createElement('button');
     rec.type = 'button';
@@ -6513,7 +6812,7 @@ function paintKeyList(list) {
     };
 
     row.append(rec, reset);
-    list.append(row);
+    host.append(row);
   }
 }
 
@@ -6566,6 +6865,10 @@ function setupKeys() {
     const k = e.key.toLowerCase();
     if (!mod) {
       // F7 / F8 是「上一处 / 下一处差异」，只在对比窗口里有意义，那边自己处理
+      /* F5：和 Ctrl+R 一样是「重新载入当前文件」。⛔ 不拦的话 WebView2 会把整个
+         页面刷掉（会话恢复后看起来就是「全部页签被刷新」）；桌面记事本里
+         「刷新」的意思是重读当前文件，不是重开软件。 */
+      if (e.key === 'F5') { e.preventDefault(); commands.reload(); return; }
       if (e.key === 'F11') { e.preventDefault(); commands.fullscreen(); return; }
       if (e.key === 'F9') { e.preventDefault(); commands.toggleZen(); return; }
       if (e.key === 'F3') { findStep(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
@@ -6602,6 +6905,11 @@ function setupKeys() {
     else if (k === 'o') commands.open();
     else if (k === 's' && shift) commands.saveAs();
     else if (k === 's') commands.save();
+    /* Ctrl+R / Ctrl+Shift+R = 重新载入当前文件（读盘，有未保存改动先确认）。
+       ⛔ 必须 preventDefault：不拦的话 WebView2 的浏览器加速键会刷新整个页面，
+       全部页签跟着走一遍会话恢复 —— 用户看到的是「Ctrl+R 刷新了所有页签」。
+       终端里另说：上面 termHasFocus() 已经提前 return，Ctrl+R 留给 shell 做历史搜索。 */
+    else if (k === 'r') commands.reload();
     else if (k === 'w') commands.closeTab();
     else if (k === 'f') openFind();
     else if (k === 'h') openFind(true);
@@ -6684,6 +6992,7 @@ async function boot() {
   setupSplitters();
   setupDrop();
   setupBlockHandle();
+  setupWysFloat();
   setupSidebar();
   el.wysiwyg.addEventListener('scroll', scheduleOutlineSync, { passive: true });
   el.preview.addEventListener('scroll', scheduleOutlineSync, { passive: true });

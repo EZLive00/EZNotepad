@@ -10,6 +10,7 @@ const list = () => [
   [tt('打开文件'), 'Ctrl / ⌘ + O'],
   [tt('保存'), 'Ctrl / ⌘ + S'],
   [tt('另存为'), 'Ctrl / ⌘ + Shift + S'],
+  [tt('重新载入'), 'Ctrl / ⌘ + R'],
   [tt('关闭标签'), 'Ctrl / ⌘ + W'],
   [tt('切换标签'), 'Ctrl + Tab'],
   [tt('撤销 / 重做'), 'Ctrl + Z / Ctrl + Y'],

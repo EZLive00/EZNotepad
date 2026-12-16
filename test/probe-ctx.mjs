@@ -290,6 +290,37 @@ ok('「删除块」独立压在菜单最底',
   m ? JSON.stringify(m.itemLabels.slice(-2)) : '-');
 await escClose();
 
+/* ---------- 7. 键盘操作：↑↓ 走条目、←→ 换行内药丸、Home/End ---------- */
+await rightClick(para.x, para.y);
+const sendKey = (k) => ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true }))`);
+const hotInfo = () => ev(`(() => {
+  const h = document.querySelector('.ctx-menu .hot');
+  if (!h) return null;
+  return { label: h.getAttribute('aria-label') || h.textContent.trim(), item: h.classList.contains('ctx-item') };
+})()`);
+ok('右键菜单刚打开时没有高亮项（鼠标还没划过）', (await hotInfo()) === null);
+await sendKey('ArrowDown');
+await sleep(90);
+let hot = await hotInfo();
+ok('↓ 落在第一行第一颗（加粗）', hot && hot.label === '加粗', JSON.stringify(hot));
+await sendKey('ArrowRight');
+await sleep(90);
+hot = await hotInfo();
+ok('→ 在同一行里换到下一颗（斜体）', hot && hot.label === '斜体', JSON.stringify(hot));
+await sendKey('End');
+await sleep(90);
+hot = await hotInfo();
+ok('End 跳到最后一项（整行条目）', hot && hot.item === true, JSON.stringify(hot));
+await sendKey('Home');
+await sleep(90);
+hot = await hotInfo();
+ok('Home 跳回第一项', hot && hot.label === '加粗', JSON.stringify(hot));
+/* 步进器的 −/＋ 是复合控件里的按钮，不算菜单项；菜单项（整行条目 + 药丸）都得有 role */
+ok('菜单项都带 role=menuitem',
+  (await ev(`[...document.querySelectorAll('.ctx-menu .ctx-item, .ctx-menu .ctx-pill')].every((b) => b.getAttribute('role') === 'menuitem')`)) === true);
+ok('键盘操作期间菜单仍然开着', (await menu()) !== null);
+await escClose();
+
 /* ---------- 汇总 ---------- */
 console.log('');
 let bad = 0;
