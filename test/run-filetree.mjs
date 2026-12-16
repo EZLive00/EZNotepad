@@ -36,6 +36,11 @@ const { ev, close } = await boot({
   height: 720,
 });
 
+/* 这页没有 app.js（没有 __snp 命令），脚手架的 theme 命令走不进来，
+   body 上没有 data-theme → 颜色令牌全是 undefined（根行底色会读成透明）。
+   自己挂上主题属性，下面的视觉断言才量得到真颜色 */
+await ev(`document.body.dataset.theme = ${JSON.stringify(THEME)}`);
+
 const rows = () => ev(`[...document.querySelectorAll('.ft-row')].map(r => r.querySelector('.ft-name').textContent)`);
 const rightClick = (name) => ev(`(() => {
   const row = [...document.querySelectorAll('.ft-row')].find(r => r.querySelector('.ft-name').textContent === ${JSON.stringify(name)});
@@ -329,6 +334,33 @@ try {
   ok('新加的根默认展开，两边的东西都在', multi.rows.includes('改名后.md') && multi.rows.includes('业务.md'), multi.rows.join(','));
   ok('根列表变了会通知外面存盘',
     JSON.stringify(multi.saved) === JSON.stringify(['C:/demo', 'C:/work']), JSON.stringify(multi.saved));
+
+  /* ---- 根行 vs 子文件夹：四项同时不同（2026-12-16） ----
+     用户说「文件树的第一级，能否和子文件夹更明显区分一些」—— 根行是工作区 / 项目头，
+     不是根下面那些目录。判据钉「四项区别都在」，不钉具体色值：
+     图标（folders vs folder）、字号（13 vs 12）、高度（28 vs 24）、
+     纸面小卡（有底色 + 有描边 vs 透明无描边），多根之间还有间距。 */
+  const look = await ev(`(() => {
+    const rs = [...document.querySelectorAll('.ft-root')];
+    const sub = document.querySelector('.ft-row.dir');
+    const st = (n) => {
+      const s = getComputedStyle(n), r = n.getBoundingClientRect();
+      return { h: Math.round(r.height), fs: parseFloat(s.fontSize), fw: Number(s.fontWeight),
+        bg: s.backgroundColor, shadow: s.boxShadow, pad: s.paddingLeft,
+        ico: n.querySelector('.ft-ico use')?.getAttribute('href') };
+    };
+    return { root: st(rs[0]), gap: parseFloat(getComputedStyle(rs[1]).marginTop), sub: st(sub) };
+  })()`);
+  ok('根行是项目头：folders 图标 / 13px / 650 / 28 高，带纸面底与描边',
+    look.root.ico === '#i-folders' && look.root.fs >= 13 && look.root.fw >= 600 && look.root.h >= 27
+      && look.root.bg !== 'rgba(0, 0, 0, 0)' && look.root.shadow !== 'none',
+    JSON.stringify(look.root));
+  ok('子文件夹行保持轻量：folder 图标 / 12px / 400 / 24 高 / 透明无描边',
+    look.sub.ico === '#i-folder' && look.sub.fs === 12 && look.sub.fw === 400 && look.sub.h === 24
+      && look.sub.bg === 'rgba(0, 0, 0, 0)' && look.sub.shadow === 'none',
+    JSON.stringify(look.sub));
+  ok('多根之间留出间距（分组不粘在一起）且根行缩进基准仍是 6px',
+    look.gap >= 6 && look.root.pad === '6px', `${look.gap} / ${look.root.pad}`);
 
   await ev(`document.querySelectorAll('.ft-root')[0].click()`);
   await new Promise((r) => setTimeout(r, 140));

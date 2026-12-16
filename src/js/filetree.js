@@ -352,14 +352,15 @@ export class FileTree {
    * 18px，一眼看出归属。层数由路径算（`_depthOfPath`），⛔ 别再靠读回行上的
    * padding 反推 —— 根行的 6px 在 CSS 里，`row.style.paddingLeft` 是空串，
    * 反推会得到 NaN，整棵树重画时缩进就全平了。
-   */
+   * 图标用 folders（一叠文件夹）而不是子文件夹的 folder：根是「工作区 / 项目头」，
+   * 下面那些才是它包含的目录（2026-12-16，配合 CSS 的纸面小卡一起看）。 */
   _rootRow(root) {
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'ft-root' + (this.expanded.has(root) ? ' open' : '');
     row.dataset.path = root;
     row.title = root;
-    row.innerHTML = icon('chevron-right', 'ft-caret') + icon('folder', 'ft-ico') + '<span class="ft-name"></span>';
+    row.innerHTML = icon('chevron-right', 'ft-caret') + icon('folders', 'ft-ico') + '<span class="ft-name"></span>';
     row.querySelector('.ft-name').textContent = baseName(root) || root;
     row.onclick = () => this._toggle(row, { path: root, is_dir: true, name: baseName(root) });
     row.oncontextmenu = (ev) => {
