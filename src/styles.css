@@ -15,7 +15,10 @@
 :root {
   --font-ui: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Mono", Consolas, "Courier New", monospace;
-  --font-read: -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Segoe UI", sans-serif;
+  /* ⛔ 顺序必须是「西文优先、中文回退」。Windows 上 Microsoft YaHei 自带一套西文字形，
+     把它写在 Segoe UI 前面会让正文里的英文和数字全走雅黑的西文（偏宽、发钝）；
+     放在 Segoe UI 后面，西文走 Segoe UI、汉字和中文标点才回退到雅黑。 */
+  --font-read: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
 
   /* 字号只有四档：12 元信息 / 13 界面正文 / 15 阅读与标题 / 编辑器（用户设置）。
      ⛔ 12px 是下限 —— 再小在 100% DPI 上就是糊的。层级靠字重、颜色和间距去做，
@@ -44,8 +47,10 @@
   /* 正文栏宽：宽窗口下正文不再一路拉到底，超过这个宽度就居中留白。
      --rw 是用户设置（设置面板「正文宽度」），--read-measure 是真正生效的值 ——
      分成两个变量是为了让专注模式能用 calc() 在用户值上收一档
-     （同一个变量自引用会被浏览器判成无效）。 */
-  --rw: 800px;
+     （同一个变量自引用会被浏览器判成无效）。
+     默认 720px：15px 字号下约 48 个汉字一行，是长文连续阅读不串行的区间；
+     800px 在 1280 窗口里一行五十多个字，读到行尾再换行时视线要重新找位置。 */
+  --rw: 720px;
   --read-measure: var(--rw);
   /* 编辑 / 预览两侧的最小内边距 */
   --read-gutter: 54px;
@@ -1260,7 +1265,7 @@ body.ft-dragging .ft-root { cursor: grabbing; }
   padding-bottom: 40vh;
   padding-left: max(var(--read-gutter), calc((100% - var(--read-measure)) / 2));
   padding-right: max(var(--read-gutter), calc((100% - var(--read-measure)) / 2));
-  font-family: var(--font-read); font-size: var(--fs-3); line-height: 1.75;
+  font-family: var(--font-read); font-size: var(--fs-3); line-height: 1.8;
   outline: none; user-select: text;
 }
 .wysiwyg:empty::before { content: "开始输入…"; color: var(--fg-faint); }

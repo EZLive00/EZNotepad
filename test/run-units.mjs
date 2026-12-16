@@ -1239,6 +1239,32 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
     /\.tab-name\s*\{[^}]*max-width:\s*96px/.test(css));
 }
 
+/* ---------- 阅读排版：出厂即最舒服，不靠加设置项（2026-12-16） ----------
+   用户口径：「不需要有太多调节项，做到最舒服的地步就行了。」
+   所以只钉默认值本身，不钉「有没有行高/字体选项」—— 那三处就是全部答案。 */
+{
+  const css = fs.readFileSync('src/styles.css', 'utf8');
+  const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+  const read = /--font-read:\s*([^;]+);/.exec(css);
+  ok('阅读字体西文优先：Segoe UI 排在 Microsoft YaHei 之前（否则英文数字走雅黑的西文）',
+    !!read && read[1].indexOf('Segoe UI') >= 0 && read[1].indexOf('Segoe UI') < read[1].indexOf('Microsoft YaHei'),
+    read ? read[1].trim().slice(0, 60) : '缺 --font-read');
+  const lh = (sel) => {
+    const m = new RegExp('^\\' + sel + '\\s*\\{([^}]*)\\}', 'm').exec(css);
+    const v = m ? /line-height:\s*([\d.]+)/.exec(strip(m[1])) : null;
+    return v ? Number(v[1]) : NaN;
+  };
+  ok('所见即所得与预览行高同为 1.8（切模式不跳行）',
+    lh('.wysiwyg') === 1.8 && lh('.preview-body') === 1.8, `${lh('.wysiwyg')} / ${lh('.preview-body')}`);
+  const rwCss = Number((/--rw:\s*(\d+)px/.exec(css) || [])[1]);
+  const st = fs.readFileSync('src/js/state.js', 'utf8');
+  const rwDef = Number((/readWidth:\s*(\d+)/.exec(st) || [])[1]);
+  ok('默认正文栏宽 CSS 与 DEFAULTS 一致且为 720（15px 下约 48 汉字/行）',
+    rwCss === 720 && rwDef === 720, `${rwCss} / ${rwDef}`);
+  ok('v5→v6 迁移只把仍停在旧默认 800 的栏宽改成新默认（用户调过的保留）',
+    /from < 6 && Number\(settings\.readWidth\) === 800\) settings\.readWidth = DEFAULTS\.readWidth/.test(st));
+}
+
 /* ---------- 终端面板：岛内也是「块 + 缝」，不画线 ----------
    用户原话：「终端的样式优化一下，不要分割线了，块状显示就能分开了」。
    判据落在两处：头部不许有 border-bottom，终端自己必须是一块（凹底 + 圆角 +

@@ -17,7 +17,9 @@ export const DEFAULTS = {
   theme: 'auto',        // auto | light | dark
   lang: 'auto',         // auto = 跟随系统；其余为 zh-CN / zh-TW / en / ja / ko / fr / de / es / pt
   fontSize: 13.5,
-  readWidth: 800,       // 正文栏宽（px）：宽窗口下正文居中的最大宽度，见 applyReadWidth()
+  /* 正文栏宽（px）：宽窗口下正文居中的最大宽度，见 applyReadWidth()。
+     720 而非 800：15px 字号下一行约 48 个汉字，长文连续读不串行（2026-12-16）。 */
+  readWidth: 720,
   /* 行显示模式：true = 自动换行（soft wrap），false = 不换行、横向滚动。
      三种模式（编辑 / 预览 / 所见即所得）和对比窗口共用这一个开关，
      改一处全跟着变 —— 这是「记事本」级别的全局偏好，不是某个视图的设置。
@@ -46,7 +48,7 @@ export const DEFAULTS = {
      用户没按 Ctrl+` 就不该有进程。 */
   termHeight: 260,
   termShell: 'powershell',
-  __v: 5,               // 设置版本：默认值变更时 +1，触发下面的迁移
+  __v: 6,               // 设置版本：默认值变更时 +1，触发下面的迁移
 };
 
 export const settings = Object.assign({}, DEFAULTS, LS.get('settings', {}));
@@ -73,6 +75,10 @@ export const settings = Object.assign({}, DEFAULTS, LS.get('settings', {}));
       const old = stored.folders ?? (stored.folder ? [stored.folder] : []);
       settings.folders = Array.isArray(old) ? old.filter(Boolean) : [];
     }
+    /* v5 → v6：默认正文栏宽 800 → 720（更舒服的阅读行长）。
+       老用户 localStorage 里整份设置都存着，光改 DEFAULTS 不生效；
+       只迁仍停在旧默认 800 的，自己调过的宽度保留。 */
+    if (from < 6 && Number(settings.readWidth) === 800) settings.readWidth = DEFAULTS.readWidth;
     delete settings.folder;
     saveSettings();
   }
