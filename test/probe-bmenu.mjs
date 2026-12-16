@@ -682,7 +682,16 @@ const midIdx = await ev(`(() => {
   const wr = w.getBoundingClientRect();
   const mid = (wr.top + wr.bottom) / 2;
   const bs = [...w.querySelectorAll(':scope > .w-block')];
-  return bs.findIndex((b) => { const r = b.getBoundingClientRect(); return r.top < mid && r.bottom > mid; });
+  /* 取离视口中线最近的一块。⛔ 别要求「块矩形跨过中线」：段间有 .85em 的
+     margin，中线正好落进缝里时 findIndex 回 -1（行高 1.75→1.8 就让 40 段里
+     的这一处踩上了），后面两条断言会假红成 from=false to=false。 */
+  let best = -1, bd = Infinity;
+  bs.forEach((b, n) => {
+    const r = b.getBoundingClientRect();
+    const d = mid < r.top ? r.top - mid : (mid > r.bottom ? mid - r.bottom : 0);
+    if (d < bd) { bd = d; best = n; }
+  });
+  return best;
 })()`);
 const sFrom = midIdx > 2 ? await gripAt(midIdx - 2) : null;
 const sTo = midIdx > 0 ? await nthBlock(midIdx + 2) : null;
