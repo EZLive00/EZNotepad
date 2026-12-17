@@ -536,10 +536,11 @@
     <div class="term-grip" id="termGrip" title="拖动调整高度" data-i18n-title="拖动调整高度"></div>
     <div class="term-head">
       <div class="term-tabs" id="termTabs" role="tablist"></div>
-      <div class="term-acts">
-        <button class="term-btn" id="termMore" title="新建终端" data-i18n-title="新建终端"><svg class="ico" aria-hidden="true"><use href="#i-chevron-down" /></svg></button>
-        <button class="term-btn" id="termHide" title="隐藏终端" data-i18n-title="隐藏终端"><svg class="ico" aria-hidden="true"><use href="#i-x" /></svg></button>
-      </div>
+      <!-- 新建终端紧跟页签右边（和文件标签条的 ＋ 同一个位置），
+           不放最右跟「隐藏终端」挤在一起；中间撑开，隐藏固定在右端 -->
+      <button class="term-btn term-add" id="termMore" title="新建终端" data-i18n-title="新建终端" aria-haspopup="menu"><svg class="ico" aria-hidden="true"><use href="#i-plus" /></svg></button>
+      <div class="term-head-fill"></div>
+      <button class="term-btn" id="termHide" title="隐藏终端" data-i18n-title="隐藏终端"><svg class="ico" aria-hidden="true"><use href="#i-x" /></svg></button>
     </div>
     <div class="term-body" id="termBody"></div>
   </section>

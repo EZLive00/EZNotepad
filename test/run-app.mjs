@@ -1396,25 +1396,72 @@ try {
       box.grip && box.more && box.hide && box.tabs && box.body, JSON.stringify(box));
     ok('面板排在状态栏前面（展开时往上长）', box.beforeStatus);
 
-    /* 「工具」菜单第一项就是终端，并且写明快捷键 —— 用户找不到入口等于没做 */
+    /* 新建终端按钮紧跟页签条右边（和文件标签条的 ＋ 同一个位置），
+       不再放在最右和「隐藏终端」挤在一起；页签条按内容宽收缩、多了横向滚 */
+    const head = await ev(`(() => {
+      const tabs = document.getElementById('termTabs');
+      const more = document.getElementById('termMore');
+      const hide = document.getElementById('termHide');
+      const fill = document.querySelector('.term-head-fill');
+      const cs = getComputedStyle(tabs);
+      return {
+        next: tabs.nextElementSibling === more,
+        fillAfter: more.nextElementSibling === fill,
+        fillBeforeHide: !!fill && fill.nextElementSibling === hide,
+        beforeHide: !!(more.compareDocumentPosition(hide) & Node.DOCUMENT_POSITION_FOLLOWING),
+        moreTitle: more.getAttribute('title'),
+        moreIcon: more.querySelector('use')?.getAttribute('href'),
+        ox: cs.overflowX, grow: cs.flexGrow, shrink: cs.flexShrink,
+      };
+    })()`);
+    ok('新建终端按钮紧跟在页签条右边（中间撑开、「隐藏终端」仍在最右）',
+      head.next && head.fillAfter && head.fillBeforeHide && head.beforeHide,
+      JSON.stringify(head));
+    ok('新建按钮是页签条那颗 ＋（和文件标签条同款图标）',
+      head.moreTitle === '新建终端' && head.moreIcon === '#i-plus', JSON.stringify(head));
+    ok('终端页签条像文件标签条：按内容宽收缩、多了横向滚（不撑满整行）',
+      head.ox === 'auto' && head.grow === '0' && head.shrink === '1', JSON.stringify(head));
+
+    /* 终端提成独立一级菜单，放在「对比」后面（最右）；第一项是显示终端并写明快捷键 */
     const menu = await ev(`(async () => {
-      const btn = [...document.querySelectorAll('.am-btn')].find((b) => b.textContent === '工具');
-      if (!btn) return { found: false };
+      const btns = [...document.querySelectorAll('.am-btn')];
+      const labels = btns.map((b) => b.textContent);
+      const idx = labels.indexOf('终端');
+      const btn = btns[idx];
+      if (!btn) return { found: false, labels };
       btn.click();
       await new Promise((r) => setTimeout(r, 120));
       const panel = document.querySelector('.appmenu');
-      const first = panel && panel.querySelector('.am-item');
+      const items = panel ? [...panel.querySelectorAll('.am-item')] : [];
+      const first = items[0];
       const out = {
-        found: true,
+        found: true, labels, idx, count: labels.length,
         label: first ? first.querySelector('.am-label')?.textContent : null,
         kbd: first ? first.querySelector('.am-kbd')?.textContent : null,
-        items: panel ? [...panel.querySelectorAll('.am-label')].map((n) => n.textContent) : [],
+        items: items.map((n) => n.querySelector('.am-label')?.textContent),
       };
       btn.click();
       return out;
     })()`);
-    ok('「工具」菜单里第一项是终端', menu.found && menu.label === '终端', JSON.stringify(menu));
-    ok('菜单上写着 Ctrl+`', String(menu.kbd || '').replace(/\s/g, '').toLowerCase() === 'ctrl+`', String(menu.kbd));
+    ok('终端是独立一级菜单，紧跟在「对比」后面（最右）',
+      menu.found && menu.idx === menu.count - 1 && menu.labels[menu.idx - 1] === '对比',
+      JSON.stringify(menu));
+    ok('终端菜单第一项是显示终端并带 Ctrl+`',
+      menu.label === '显示终端' && String(menu.kbd || '').replace(/\s/g, '').toLowerCase() === 'ctrl+`',
+      JSON.stringify(menu));
+    ok('终端菜单有「新建终端」与「以管理员身份新建终端」',
+      Array.isArray(menu.items) && menu.items.includes('新建终端') && menu.items.includes('以管理员身份新建终端'),
+      JSON.stringify(menu.items));
+    ok('工具菜单里不再重复摆终端（同一个命令不在两处各列一遍）',
+      await ev(`(async () => {
+        const btn = [...document.querySelectorAll('.am-btn')].find((b) => b.textContent === '工具');
+        if (!btn) return false;
+        btn.click();
+        await new Promise((r) => setTimeout(r, 100));
+        const labels = [...document.querySelectorAll('.appmenu .am-label')].map((n) => n.textContent);
+        btn.click();
+        return !labels.includes('显示终端') && !labels.includes('终端');
+      })()`));
   }
 
   // ---- 文件查看器：占位与初始状态（真机那半截在 probe-media） ----

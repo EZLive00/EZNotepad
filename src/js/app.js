@@ -4794,6 +4794,8 @@ const commands = {
   /* 内嵌终端：开/收面板。真正的进程在 Rust 侧（src-tauri/src/pty.rs），
      这一条只管面板显隐 —— 收起终端不杀会话，再展开还是原来那个 shell。 */
   toggleTerm: () => toggleTerm(),
+  newTerm: () => openTerm().catch((e) => toast(errText(e))),
+  newTermAdmin: () => openTerm({ admin: true }).catch((e) => toast(errText(e))),
   zoomIn: () => zoom(1),
   zoomOut: () => zoom(-1),
   zoomReset: () => { settings.fontSize = DEFAULTS.fontSize; saveSettings(); applyFont(); },
@@ -5014,10 +5016,6 @@ const menuTree = () => [
   {
     label: tt('工具'),
     items: [
-      /* 终端放在工具菜单第一项：它是「干活的地方」，和排序/去重那些
-         处理文本的动作不是一类，但需要伸手就到 */
-      { id: 'toggleTerm', label: tt('终端'), kbd: 'Ctrl+`', checked: () => termVisible() },
-      { sep: true },
       { id: 'palette', label: tt('命令面板…'), kbd: 'Ctrl+Shift+P' },
       { sep: true },
       { id: 'format', label: tt('一键格式化'), kbd: 'Ctrl+Alt+L', disabled: () => !hasTab() },
@@ -5072,6 +5070,19 @@ const menuTree = () => [
       { id: 'textCompare', label: tt('文本对比…'), kbd: 'Ctrl+D' },
       { id: 'folderCompare', label: tt('文件夹对比…') },
       { id: 'merge', label: tt('三向合并…') },
+    ],
+  },
+  {
+    /* 终端从「工具」里提成独立一级、放在最右（对比之后）：它是常驻工作面，
+       不是排序 / 去重 / 对比那类「处理文本」的动作；面板开关与新建会话
+       都该伸手就到。新建终端沿用上次的 shell（settings.termShell），
+       要挑 shell 或提权就走面板上页签旁那颗 ＋。 */
+    label: tt('终端'),
+    items: [
+      { id: 'toggleTerm', label: tt('显示终端'), kbd: 'Ctrl+`', checked: () => termVisible() },
+      { sep: true },
+      { id: 'newTerm', label: tt('新建终端'), kbd: 'Ctrl+Shift+`' },
+      { id: 'newTermAdmin', label: tt('以管理员身份新建终端') },
     ],
   },
 ];
@@ -6846,7 +6857,10 @@ function setupKeys() {
     if (termHasFocus()) {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'Backquote') {
         e.preventDefault();
-        toggleTerm();
+        /* 终端里也认 Ctrl+Shift+` = 新建终端（VSCode 同一个键位），
+           Ctrl+` 只管收 / 展 —— 否则开在终端里就只能收回不能新建 */
+        if (e.shiftKey) commands.newTerm();
+        else toggleTerm();
       }
       return;
     }
@@ -6930,9 +6944,12 @@ function setupKeys() {
     else if (k === 'tab') cycleTab(shift ? -1 : 1);
     else if (k === 'p' && shift) openPalette();
     else if (k === 'p') commands.exportPdf();
-    /* Ctrl+` = 终端（VSCode / Windows Terminal 同一个键位）。
-       用 e.code 判：某些输入法布局下 ` 的 e.key 不是反引号 */
-    else if (e.code === 'Backquote' && !shift) commands.toggleTerm();
+    /* Ctrl+` = 显示/隐藏终端，Ctrl+Shift+` = 新建终端（VSCode / Windows Terminal
+       同一套键位）。用 e.code 判：某些输入法布局下 ` 的 e.key 不是反引号 */
+    else if (e.code === 'Backquote') {
+      if (shift) commands.newTerm();
+      else commands.toggleTerm();
+    }
     else handled = false;
     if (handled) e.preventDefault();
   });

@@ -35,6 +35,8 @@ const list = () => [
   [tt('列表缩进 / 退回'), 'Tab / Shift + Tab'],
   [tt('放大 / 缩小 / 重置字号'), 'Ctrl + = / - / 0'],
   [tt('导出 PDF'), 'Ctrl / ⌘ + P'],
+  [tt('显示终端'), 'Ctrl / ⌘ + `'],
+  [tt('新建终端'), 'Ctrl / ⌘ + Shift + `'],
   [tt('设置'), 'Ctrl / ⌘ + ,'],
   [tt('关闭查找条'), 'Esc'],
 ];

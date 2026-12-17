@@ -1290,6 +1290,13 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
   /* 起不来时不能留一块空白面板：pty_open 失败要把原因写进 .term-err */
   ok('终端启动失败把原因写在面板里（不留空白）',
     /\.term-err\s*\{/.test(css) && /showTermError\(e, cwd\)/.test(fs.readFileSync('src/js/term.js', 'utf8')));
+  /* 终端页签条和文件标签条同一套行为：按内容宽度收缩 + 横向滚动；
+     ⛔ 不能 flex: 1（会把新建按钮推到最右边和隐藏按钮挤在一起） */
+  const tabsRule = (/^\.term-tabs\s*\{([^}]*)\}/m.exec(css) || [])[1] || '';
+  const ts = fs.readFileSync('src/js/term.js', 'utf8');
+  ok('终端页签条像文件标签条：按内容宽收缩、多了横向滚（滚轮可滚、当前页签滚进视野）',
+    /flex:\s*0 1 auto/.test(strip(tabsRule)) && /overflow-x:\s*auto/.test(strip(tabsRule))
+      && /termTabsWheel/.test(ts) && /revealTermTab\(v\.tab\)/.test(ts));
 }
 
 /* ---------- 表格：指向感与聚焦只画框，不铺底色 ----------

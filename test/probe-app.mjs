@@ -1665,13 +1665,13 @@ try {
     const hGone = await bl();
     ok('真机：空标题按一次退格退回正文', hGone[0] === 'p:', JSON.stringify(hGone));
 
-    /* ---- J. 菜单栏：速记与对比放在最右边 ----
-       它们原来分别在「文件」的第二位和「工具」的中段 —— 天天点的东西不该让人
-       在菜单栏上找。两个都是一级项：速记是动作（点一次直接打开，没有下拉），
-       对比是一组同族窗口的下拉。 */
+    /* ---- J. 菜单栏：速记 / 对比 / 终端放在最右边 ----
+       速记、对比原来分别在「文件」第二位和「工具」中段；终端原来在「工具」第一项，
+       2026-12-17 提成独立一级排在对比后面 —— 都是高频入口，不该让人在菜单栏上找。
+       速记是动作（点一次直接打开，没有下拉），对比与终端是下拉。 */
     const bar = await ev(`[...document.querySelectorAll('#menubar .am-btn')].map((b) => b.textContent.trim())`);
-    ok('菜单栏最后两项是「速记」「对比」',
-      JSON.stringify(bar.slice(-2)) === '["速记","对比"]', JSON.stringify(bar));
+    ok('菜单栏最后三项是「速记」「对比」「终端」',
+      JSON.stringify(bar.slice(-3)) === '["速记","对比","终端"]', JSON.stringify(bar));
 
     const items = () => ev(`(() => {
       const m = document.querySelector('.appmenu');

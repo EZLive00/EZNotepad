@@ -1927,27 +1927,48 @@ body[data-zen="1"] .win-title { color: var(--fg-faint); }
 
 .term-head {
   flex: none; height: 30px; display: flex; align-items: center;
-  gap: 4px; padding: 0 4px 0 4px;
+  gap: 2px; padding: 0 4px;
   background: transparent;
   /* ⛔ 不画 border-bottom：这块是岛内的一条工具行，和终端之间靠 4px 缝分开。
      以前那条线是「行式界面」的习惯，换成块之后它就成了多出来的一道边 */
 }
-.term-tabs { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; }
+/* 页签条和文件标签条同一套行为：按内容宽度收缩（flex 0 1 auto），
+   放得下时紧贴页签后面接「新建」按钮；放不下才横向滚动。
+   ⛔ 别写 flex: 1 —— 那会把新建按钮推到最右、跟隐藏按钮挤成一堆 */
+.term-tabs {
+  display: flex; align-items: center; gap: 2px;
+  flex: 0 1 auto; min-width: 0;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+}
 .term-tabs::-webkit-scrollbar { height: 0; }
+/* 中间把空白吃掉，把最右的「隐藏终端」顶到边上；它不参与页签滚动 */
+.term-head-fill { flex: 1; min-width: 8px; align-self: stretch; }
 
-/* 标签沿用 .tab 的形态，但字号小一档：终端是次要工作面 */
+/* 标签沿用 .tab 的形态，但高度矮 2px：终端是次要工作面。
+   当前那颗和文件标签一样是「浮起来的卡片」：底 --bg-tab + 1px 描边 + 600 */
 .term-tab {
-  display: flex; align-items: center; gap: 6px; flex: none;
-  height: 22px; padding: 0 4px 0 7px; border: none; background: transparent;
-  border-radius: var(--r-1); color: var(--fg-soft);
-  font-size: var(--fs-1); max-width: 220px;
+  display: flex; align-items: center; gap: 5px; flex: none;
+  height: 24px; padding: 0 4px 0 8px; border: none; background: transparent;
+  border-radius: 6px; color: var(--fg-soft);
+  font-size: var(--fs-1); max-width: 220px; margin: 0 1px;
+  user-select: none; cursor: default;
 }
 .term-tab .tt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 加粗宽度占位：与 .tab-name 同口径，切当前时文字变粗不挤动相邻页签 */
+.term-tab .tt-name::before {
+  content: attr(data-bold);
+  display: block; height: 0; overflow: hidden;
+  font-weight: 600; visibility: hidden;
+}
 .term-tab:hover { background: var(--bg-hover); color: var(--fg); }
-.term-tab.on { background: var(--bg-active); color: var(--fg); }
+.term-tab.on {
+  background: var(--bg-tab); color: var(--fg); font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line);
+}
 .term-tab.dead { opacity: .55; }
 /* 管理员会话要一眼认出来：强调色描一道，标题也是「（管理员）」 */
 .term-tab.admin { color: var(--accent); box-shadow: inset 0 0 0 var(--bw) var(--accent-solid); }
+.term-tab.admin.on { box-shadow: 0 0 0 1px var(--accent-solid); }
 .term-tab .ico { width: 13px; height: 13px; opacity: .8; }
 
 .term-tab .tt-x {
@@ -1958,14 +1979,15 @@ body[data-zen="1"] .win-title { color: var(--fg-faint); }
 .term-tab .tt-x:hover { opacity: 1; background: var(--bg-active); }
 .term-tab .tt-x .ico { width: 11px; height: 11px; }
 
-.term-acts { display: flex; align-items: center; gap: 2px; flex: none; }
 .term-btn {
-  display: grid; place-items: center; width: 22px; height: 22px;
+  display: grid; place-items: center; width: 22px; height: 22px; flex: none;
   border: none; background: transparent; border-radius: var(--r-1);
   color: var(--fg-soft);
 }
 .term-btn:hover { background: var(--bg-hover); color: var(--fg); }
 .term-btn .ico { width: 13px; height: 13px; }
+/* 新建终端那颗：紧跟在页签后面，用和文件标签条 ＋ 一样的加号、大一号 */
+.term-add .ico { width: 15px; height: 15px; }
 
 .term-body {
   flex: 1; min-height: 0; position: relative;

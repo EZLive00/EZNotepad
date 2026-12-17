@@ -771,6 +771,8 @@ export const SRC = {
   '新建终端': ["New terminal", "新しいターミナル", "새 터미널", "Nouveau terminal", "Neues Terminal", "Nueva terminal", "Novo terminal"],
   '关闭终端': ["Close terminal", "ターミナルを閉じる", "터미널 닫기", "Fermer le terminal", "Terminal schließen", "Cerrar terminal", "Fechar terminal"],
   '隐藏终端': ["Hide terminal", "ターミナルを隠す", "터미널 숨기기", "Masquer le terminal", "Terminal ausblenden", "Ocultar terminal", "Ocultar terminal"],
+  '显示终端': ["Show terminal", "ターミナルを表示", "터미널 표시", "Afficher le terminal", "Terminal anzeigen", "Mostrar terminal", "Mostrar terminal"],
+  '以管理员身份新建终端': ["New terminal as administrator", "管理者として新しいターミナルを開く", "관리자 권한으로 새 터미널 열기", "Nouveau terminal en tant qu’administrateur", "Neues Terminal als Administrator öffnen", "Nueva terminal como administrador", "Novo terminal como administrador"],
   '拖动调整高度': ["Drag to resize", "ドラッグで高さを変更", "드래그하여 높이 조정", "Glisser pour redimensionner", "Ziehen zum Anpassen der Höhe", "Arrastrar para cambiar la altura", "Arrastar para redimensionar"],
   '以管理员身份': ["As administrator", "管理者として", "관리자 권한으로", "En tant qu’administrateur", "Als Administrator", "Como administrador", "Como administrador"],
   '（管理员）': [" (admin)", "（管理者）", " (관리자)", " (admin)", " (Administrator)", " (admin)", " (admin)"],

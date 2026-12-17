@@ -262,12 +262,24 @@ export async function openTerm(opts = {}) {
   tab.dataset.id = id;
   tab.innerHTML = `${iconHTML('terminal')}<span class="tt-name"></span>`
     + `<span class="tt-x" role="button" aria-label="${tt('关闭终端')}">${iconHTML('x')}</span>`;
-  tab.querySelector('.tt-name').textContent = labelOf(shell, admin);
-  tab.title = cwd || labelOf(shell, admin);
+  const nameEl = tab.querySelector('.tt-name');
+  const tabName = labelOf(shell, admin);
+  nameEl.textContent = tabName;
+  /* 加粗宽度占位：和文件标签同一个做法 —— 切到当前那颗字重变 600 时，
+     整条页签不会因为文字宽了两像素而集体抖一下 */
+  nameEl.dataset.bold = tabName;
+  tab.title = cwd || tabName;
   tab.addEventListener('click', (e) => {
     if (e.target.closest('.tt-x')) { closeTerm(id); return; }
     activateTerm(id);
   });
+  /* 中键关闭：和文件标签同一个手势 */
+  tab.addEventListener('auxclick', (e) => {
+    if (e.button !== 1) return;
+    e.preventDefault();
+    closeTerm(id);
+  });
+  tab.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
   tabsEl.appendChild(tab);
   view.tab = tab;
 
@@ -351,10 +363,33 @@ function activateTerm(id) {
     x.host.classList.toggle('on', x === v);
     x.tab.classList.toggle('on', x === v);
   }
+  /* 切到的页签必须留在视野里：开了十来个之后，切到最后一个却不滚过去，
+     界面上就是「点了没反应」（和文件标签条同一个口径） */
+  revealTermTab(v.tab);
   requestAnimationFrame(() => {
     fitView(v);
     v.term.focus();
   });
+}
+
+/** 页签多了横向滚：当前页签滚进页签条视口（块内 nearest，不惊动别的滚动容器） */
+function revealTermTab(tab) {
+  if (!tabsEl || !tab) return;
+  const ar = tab.getBoundingClientRect();
+  const sr = tabsEl.getBoundingClientRect();
+  if (ar.left < sr.left) tabsEl.scrollLeft -= sr.left - ar.left;
+  else if (ar.right > sr.right) tabsEl.scrollLeft += ar.right - sr.right;
+}
+
+/** 滚轮当横向滚动条用 —— 和文件标签条的 tabWheel 同一套（deltaMode 为行时放大到 16） */
+function termTabsWheel(e) {
+  if (!tabsEl) return;
+  if (tabsEl.scrollWidth - tabsEl.clientWidth <= 1) return;
+  const unit = e.deltaMode === 1 ? 16 : 1;
+  const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+  if (!d) return;
+  e.preventDefault();
+  tabsEl.scrollLeft += d * unit;
 }
 
 export function closeTerm(id) {  const v = views.get(id);
@@ -444,6 +479,8 @@ async function ensurePanel() {
     const r = e.currentTarget.getBoundingClientRect();
     openShellMenu(r.left, r.bottom + 4);
   });
+  // 终端页签条和文件标签条同一套：多了横向滚，滚轮也能滚
+  tabsEl.addEventListener('wheel', termTabsWheel, { passive: false });
 
   bindGrip();
 

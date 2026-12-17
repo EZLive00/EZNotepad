@@ -318,6 +318,60 @@ ok('新终端用的是 cmd（记住上次选的 shell）',
   (await c.ev(`JSON.parse(localStorage.getItem('snp.settings') || '{}').termShell`)) === 'cmd',
   String(await c.ev(`JSON.parse(localStorage.getItem('snp.settings') || '{}').termShell`)));
 
+/* ---------- 6.5 面板头：新建按钮紧跟页签右边；页签多了横向滚 ---------- */
+const barLayout = await c.ev(`(() => {
+  const strip = document.getElementById('termTabs');
+  const more = document.getElementById('termMore');
+  const hide = document.getElementById('termHide');
+  const t = strip.getBoundingClientRect();
+  const m = more.getBoundingClientRect();
+  const h = hide.getBoundingClientRect();
+  return {
+    tabsNext: strip.nextElementSibling === more,
+    gapTabsMore: Math.round(m.left - t.right),
+    gapMoreHide: Math.round(h.left - m.right),
+    moreIcon: more.querySelector('use')?.getAttribute('href'),
+  };
+})()`);
+ok('新建终端按钮紧跟在页签右边、不在隐藏按钮旁边',
+  barLayout.tabsNext && barLayout.moreIcon === '#i-plus'
+    && barLayout.gapTabsMore >= -2 && barLayout.gapTabsMore <= 12 && barLayout.gapMoreHide > 100,
+  JSON.stringify(barLayout));
+
+/* 页签多了横向滚：临时塞一串假页签把条撑溢，验滚轮能滚、当前页签被滚进视野。
+   真开十几个 shell 又慢又吵进程，布局与滚动行为用假页签验，真会话前面已验过 */
+const scroll = await c.ev(`(() => {
+  const strip = document.getElementById('termTabs');
+  const fake = [];
+  for (let i = 0; i < 18; i++) {
+    const d = document.createElement('button');
+    d.className = 'term-tab';
+    d.innerHTML = '<span class="tt-name"></span>';
+    d.firstChild.textContent = 'extra-shell-' + i;
+    strip.appendChild(d);
+    fake.push(d);
+  }
+  const over = strip.scrollWidth - strip.clientWidth > 1;
+  strip.scrollLeft = 0;
+  strip.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true }));
+  const wheelMoved = strip.scrollLeft;
+  strip.scrollLeft = strip.scrollWidth;
+  const onTab = strip.querySelector('.term-tab.on');
+  const beforeRect = onTab ? onTab.getBoundingClientRect() : null;
+  const stripBefore = strip.getBoundingClientRect();
+  const wasHidden = !!beforeRect && (beforeRect.left < stripBefore.left || beforeRect.right > stripBefore.right);
+  if (onTab) onTab.click();
+  const afterRect = onTab ? onTab.getBoundingClientRect() : null;
+  const stripAfter = strip.getBoundingClientRect();
+  const nowVisible = !!afterRect && afterRect.left >= stripAfter.left - 1 && afterRect.right <= stripAfter.right + 1;
+  const revealed = { wasHidden, nowVisible, scrollLeft: Math.round(strip.scrollLeft) };
+  fake.forEach((d) => d.remove());
+  strip.scrollLeft = 0;
+  return { over, wheelMoved, revealed };
+})()`);
+ok('终端页签多了横向滚动（滚轮能滚）', scroll.over && scroll.wheelMoved > 0, JSON.stringify(scroll));
+ok('切到页签时自动滚进视野', scroll.revealed.wasHidden && scroll.revealed.nowVisible, JSON.stringify(scroll));
+
 /* 切回第一个：两个会话的内容不能串 */
 await c.ev(`[...document.querySelectorAll('.term-tab')][0].click()`);
 await sleep(600);
