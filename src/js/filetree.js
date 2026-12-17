@@ -15,6 +15,9 @@ import { writeClipboard } from './clipboard.js';
 const baseName = (p) => (p ? String(p).split(/[\\/]/).pop() : '');
 /** 取所在目录，保留原来的分隔符风格（后端给的是 \，别混用手写的 /） */
 const parentOf = (p) => String(p || '').replace(/[\\/][^\\/]*$/, '');
+/* 展开 / 收起动画时长：必须与 styles.css 里 .ft-kids.anim 的 transition 一致，
+   JS 的兜底定时器按它来。160ms 和菜单 / 开关的 .16s 同一档，快但不跳。 */
+const FT_SLIDE_MS = 160;
 
 /**
  * p 在 root 这棵树里的相对部分（`a/b`，前后都不带分隔符）。
@@ -287,9 +290,16 @@ export class FileTree {
     }
     const tree = document.createElement('div');
     tree.className = 'ft-tree';
-    /* 根行是**分组标题**，不是 .ft-row：树里的行都带动作（单击打开、Ctrl 多选），
+    /* 每个根是一张「项目卡」(.ft-group)：根行和它展开出来的子项在同一张纸面里。
+       以前根行自己一张卡、子项散在灰面上，展开后白卡只包住标题行。
+       根行仍是 .ft-root 不是 .ft-row：树里的行都带动作（单击打开、Ctrl 多选），
        根行混进去会让「顶层有几项」这类判断凭空多一个，也会被 Shift 选段扫到 */
-    for (const root of this.roots) tree.append(this._rootRow(root));
+    for (const root of this.roots) {
+      const group = document.createElement('div');
+      group.className = 'ft-group';
+      group.append(this._rootRow(root));
+      tree.append(group);
+    }
     this.body.append(tree);
     /* `expanded` 是「哪些目录开着」的唯一真相，整棵树重建后必须重新落到 DOM 上：
        否则刷新一次看着全收起，而标记还留着 —— 再点那一下只会把标记删掉，
@@ -323,7 +333,9 @@ export class FileTree {
          会把这棵树本来开着的目录从 `expanded` 里一个个抹掉。 */
       if (token !== this.token) return;
       const row = this._rowOf(p);
-      if (row) await this._openRow(row, p);
+      /* 重放是「把已经开着的目录一次性摆出来」，不走动画：整棵树刷新时
+         几十个目录一起从 0 长出来既慢又乱，而且这里 await 完马上要接着找下一层行 */
+      if (row) await this._openRow(row, p, { instant: true });
       else this.expanded.delete(p);
     }
   }
@@ -484,22 +496,89 @@ export class FileTree {
   }
 
   /** 展开一行；幂等 —— 已经挂过子容器就直接跳过（render 重放时会重复调） */
-  async _openRow(row, path) {
+  async _openRow(row, path, opts = {}) {
     const next = row.nextElementSibling;
-    if (next && next.classList.contains('ft-kids')) { this.expanded.add(path); row.classList.add('open'); return; }
+    if (next && next.classList.contains('ft-kids')) {
+      /* 已经在 DOM 里（可能是「正在收起」的半路又被点开）：状态翻回展开，
+         动画从当前高度倒回去，不重新读盘 */
+      this.expanded.add(path);
+      row.classList.add('open');
+      if (next._closing) {
+        delete next._closing;
+        this._slideKids(next, true, null, !!opts.instant);
+      }
+      return;
+    }
     this.expanded.add(path);
     row.classList.add('open');
     const kids = document.createElement('div');
     kids.className = 'ft-kids';
+    if (!opts.instant) {
+      /* 从 0 开始量：先定成 0 再挂进去，下一帧才能把它撑到内容高 */
+      kids.classList.add('anim');
+      kids.style.height = '0px';
+    }
     kids.append(await this._children(path));
+    /* 读盘的这段时间里树可能被整棵重画、或者用户又点了一下把它收了 */
+    if (!row.isConnected || !this.expanded.has(path)) return;
     row.after(kids);
+    if (opts.instant) return;
+    this._slideKids(kids, true);
   }
 
   _closeRow(row, path) {
     this.expanded.delete(path);
     row.classList.remove('open');
     const kids = row.nextElementSibling;
-    if (kids && kids.classList.contains('ft-kids')) kids.remove();
+    if (!kids || !kids.classList.contains('ft-kids')) return;
+    if (kids._closing) return;
+    kids._closing = true;
+    this._slideKids(kids, false, () => { delete kids._closing; kids.remove(); });
+  }
+
+  /**
+   * 子容器的高度动画：0 ↔ 内容自然高度（.ft-kids.anim 的 transition 配合）。
+   *
+   * 为什么用 JS 写 inline height：CSS 没法从 0 过渡到 height:auto，而写死 max-height
+   * 会让长列表要么提前截断要么动画前段空白。量一次真实高度写进去，动画结束再把
+   * inline height 清掉回到 auto —— 之后里面增删行不会把高度钉死。
+   * 同一时刻只跑一段：被再次点击打断时摘掉上一段的监听 / 定时器，从当前高度接着走。
+   * 结束时清掉或删除元素由 done 决定（展开传 null，收起传「删掉子容器」）。
+   */
+  _slideKids(kids, open, done = null, instant = false) {
+    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (kids._slideEnd) { kids.removeEventListener('transitionend', kids._slideEnd); kids._slideEnd = null; }
+    clearTimeout(kids._slideTimer);
+    kids._slideTimer = 0;
+
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (kids._slideEnd) { kids.removeEventListener('transitionend', kids._slideEnd); kids._slideEnd = null; }
+      clearTimeout(kids._slideTimer);
+      kids._slideTimer = 0;
+      if (open) { kids.style.height = ''; kids.classList.remove('anim'); }
+      if (done) done();
+    };
+
+    if (instant || reduce) { finish(); return; }
+
+    kids.classList.add('anim');
+    const from = kids.getBoundingClientRect().height;
+    kids.style.height = from + 'px';
+    const to = open ? kids.scrollHeight : 0;
+    if (Math.abs(to - from) < 0.5) { finish(); return; }
+    /* 先把起点高度落到样式里强制一次回流，再改终点，过渡才会从「当前」开始 */
+    void kids.offsetHeight;
+    kids.style.height = to + 'px';
+    kids._slideEnd = (ev) => {
+      if (ev.target === kids && ev.propertyName === 'height') finish();
+    };
+    kids.addEventListener('transitionend', kids._slideEnd);
+    /* 兜底：元素被父级 display:none 藏住或高度为 0 时不会有 transitionend，
+       定时器保证它不会永远卡在半截（.anim 留着、元素不删） */
+    kids._slideTimer = setTimeout(finish, FT_SLIDE_MS + 100);
   }
 
   /* ---------------- 右键菜单与写操作 ----------------
@@ -940,7 +1019,8 @@ export class FileTree {
 
   async _expandRow(dir) {
     const row = this._rowOf(dir);
-    if (row) await this._openRow(row, dir);
+    /* 程序触发（新建完自动展开）不播动画：用户要立刻看见新文件 */
+    if (row) await this._openRow(row, dir, { instant: true });
   }
 
   /* 根行也算：`_expandRow(根)` / `_reloadDir(根)` 得能找到它 */

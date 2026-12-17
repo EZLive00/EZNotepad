@@ -861,35 +861,47 @@ body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
 
 .ft-body { flex: 1; overflow: auto; padding: 0 6px 14px; }
 .ft-tree, .ft-results { display: flex; flex-direction: column; }
+.ft-tree { gap: 8px; }
 
-/* ---- 根目录分组行（≈ 项目 / 工作区头） ----
-   多根时它们是分组标题（不然分不清哪一行属于哪个业务），单根时就是「这个文件夹」。
-   行本身可点：折叠 / 展开整棵。右侧两颗按钮 hover 才显形。
-   2026-12-16：根行以前和子文件夹几乎一样（同一个 folder 图标、同样透明底，只粗一点），
-   扫一眼分不出「项目」和「项目里的文件夹」。现在做成一张**纸面小卡**：
-     根行 = --bg-panel 底 + 0.5px 描边 + 28px 高 + 13px / 650 + folders 图标
-     子行 = 透明底、24px 高、12px / 400、folder 图标
-   底色对侧栏（灰面）拉开一档，形状、图标、字号、字重四项同时不同 —— 不靠强调色。
+/* ---- 项目卡：根行 + 展开的子项在同一张纸里（2.2.9 改） ----
+   2026-12-16 那版根行自己是一张白卡、子项散在灰面上：展开后白卡只包住标题，
+   文件掉在卡片外面（用户报「项目展开后，白色背景区域应该包含展开的子文件」）。
+   现在每个根是一个 .ft-group 卡片：
+     卡片   = --bg-panel 底 + 0.5px 描边 + 8px 圆角，padding 2px 4px
+     根行   = 28px 高、--fs-2 / 650、folders 图标、透明底（纸面由卡片画）
+     子项行 = 24px 高、12px / 400、folder / file-text 图标、透明底
+   卡片高度不写死：展开 / 收起时由 .ft-kids 的 height 过渡自然把卡片撑开、收拢
+   （filetree.js::_slideKids；⛔ CSS 没法从 0 过渡到 auto，别删那段 JS）。
    ⛔ 根行内边距保持 padding: 0 6px：`_depthOfPath` 的缩进基准与测试都按 6px 算。
-   注意它**不是** .ft-row：树里的行都带动作（单击打开、Ctrl 多选、Shift 选段），
+   ⛔ 根行**不是** .ft-row：树里的行都带动作（单击打开、Ctrl 多选、Shift 选段），
    根行混进去会被这些批量操作扫到 */
+.ft-group {
+  border-radius: 8px;
+  background: var(--bg-panel);
+  box-shadow: inset 0 0 0 var(--bw) var(--line);
+  padding: 2px 4px;
+}
+/* hover 只把描边加深一档，不整块铺灰：卡片是「项目头」，整块变灰会像被选中 */
+.ft-group:hover { box-shadow: inset 0 0 0 var(--bw) var(--line-strong); }
 .ft-root {
   display: flex; align-items: center; gap: 5px; width: 100%;
-  height: 28px; padding: 0 6px; margin-top: 8px;
+  height: 28px; padding: 0 6px;
   border: none; border-radius: var(--r-1);
-  background: var(--bg-panel); color: var(--fg);
-  box-shadow: inset 0 0 0 var(--bw) var(--line);
+  background: transparent; color: var(--fg);
   font-size: var(--fs-2); font-weight: 650;
   text-align: left; cursor: pointer; flex: none;
 }
-.ft-root:first-child { margin-top: 0; }
-/* hover 只把描边加深一档，不整块铺灰：纸面卡是「项目头」，整块变灰会像被选中 */
-.ft-root:hover { box-shadow: inset 0 0 0 var(--bw) var(--line-strong); }
+/* 展开时项目头下面画一道 0.5px 发丝线，把标题和文件列表分开（跟着卡走，不是外边距） */
+.ft-root.open { box-shadow: inset 0 calc(var(--bw) * -1) 0 0 var(--line); }
 .ft-root .ft-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ft-root .ft-ico { color: var(--fg-soft); }
 .ft-root.open .ft-caret { transform: rotate(90deg); }
-/* 展开后第一层子项紧跟项目头，留 2px 缝隙（卡片与列表分得开又不散架） */
-.ft-root.open + .ft-kids { margin-top: 2px; }
+
+/* 子容器：高度由 JS 从 0 ↔ 内容自然高度过渡，overflow:hidden 裁掉动画中途超出的部分。
+   ⛔ 不要在这里加 padding / border / margin —— 它们会撑住高度动画的 0 端，收不干净，
+   而且会把两类子容器（根下一层、嵌套目录下）的缩进算乱 */
+.ft-kids { display: flex; flex-direction: column; overflow: hidden; }
+.ft-kids.anim { transition: height 160ms var(--ease-out); }
 .ft-root-btn {
   width: 18px; height: 18px; flex: none; display: grid; place-items: center;
   border-radius: var(--r-1); color: var(--fg-faint);
@@ -919,7 +931,7 @@ body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
 .ft-row.sel.active { background: var(--accent-soft); }
 .ft-row .ft-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 折叠箭头占固定槽位，文件夹和文件的行首才对得齐 */
-.ft-caret { width: 12px; height: 12px; flex: none; color: var(--fg-faint); }
+.ft-caret { width: 12px; height: 12px; flex: none; color: var(--fg-faint); transition: transform .16s var(--ease-out); }
 .ft-row.open .ft-caret { transform: rotate(90deg); }
 .ft-ico { width: 14px; height: 14px; flex: none; color: var(--fg-faint); }
 .ft-row.dir .ft-ico { color: var(--fg-soft); }

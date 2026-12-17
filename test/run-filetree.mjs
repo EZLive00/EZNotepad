@@ -261,10 +261,10 @@ try {
      标签栏、树里找不到。所以此刻它已经是展开态，再点一下才是收起。 */
   ok('新建文件后父目录自动展开', (await rows()).includes('a.png'), (await rows()).join(','));
   await ev(`[...document.querySelectorAll('.ft-row.dir')][0].click()`);
-  await new Promise((r) => setTimeout(r, 120));
+  await new Promise((r) => setTimeout(r, 300));      // 收起有 160ms 高度动画，等它播完
   ok('点一下收起，子项消失', !(await rows()).includes('a.png'), (await rows()).join(','));
   await ev(`[...document.querySelectorAll('.ft-row.dir')][0].click()`);
-  await new Promise((r) => setTimeout(r, 120));
+  await new Promise((r) => setTimeout(r, 300));
   ok('再点一下又能看到子项', (await rows()).includes('a.png'), (await rows()).join(','));
 
   // ---- 文件夹右侧的「＋」：只在新（删仍然只走右键） ----
@@ -335,39 +335,87 @@ try {
   ok('根列表变了会通知外面存盘',
     JSON.stringify(multi.saved) === JSON.stringify(['C:/demo', 'C:/work']), JSON.stringify(multi.saved));
 
-  /* ---- 根行 vs 子文件夹：四项同时不同（2026-12-16） ----
-     用户说「文件树的第一级，能否和子文件夹更明显区分一些」—— 根行是工作区 / 项目头，
-     不是根下面那些目录。判据钉「四项区别都在」，不钉具体色值：
-     图标（folders vs folder）、字号（13 vs 12）、高度（28 vs 24）、
-     纸面小卡（有底色 + 有描边 vs 透明无描边），多根之间还有间距。 */
+  /* ---- 项目卡：根行 + 展开的子项在同一张白色纸面上（2.2.9 改） ----
+     以前白卡只包住根行、子项散在灰面上（用户报「项目展开后，白色背景区域应该包含
+     展开的子文件」）。现在 .ft-group 是卡片，根行透明、卡面 + 描边在 .ft-group 上；
+     根行自身仍是 folders 图标 / 13px / 650 / 28 高；多根之间卡片留 8px 间距。 */
   const look = await ev(`(() => {
     const rs = [...document.querySelectorAll('.ft-root')];
     const sub = document.querySelector('.ft-row.dir');
+    const group = rs[0].closest('.ft-group');
+    const gs = [...document.querySelectorAll('.ft-group')];
     const st = (n) => {
       const s = getComputedStyle(n), r = n.getBoundingClientRect();
       return { h: Math.round(r.height), fs: parseFloat(s.fontSize), fw: Number(s.fontWeight),
         bg: s.backgroundColor, shadow: s.boxShadow, pad: s.paddingLeft,
         ico: n.querySelector('.ft-ico use')?.getAttribute('href') };
     };
-    return { root: st(rs[0]), gap: parseFloat(getComputedStyle(rs[1]).marginTop), sub: st(sub) };
+    const cs = getComputedStyle(group);
+    const gr = group.getBoundingClientRect();
+    return {
+      root: st(rs[0]), sub: st(sub),
+      card: { bg: cs.backgroundColor, shadow: cs.boxShadow, radius: parseFloat(cs.borderTopLeftRadius) },
+      cardHasKids: group.contains(document.querySelector('.ft-row')),
+      subInSameCard: group.contains(sub),
+      cardH: Math.round(gr.height), rootH: Math.round(rs[0].getBoundingClientRect().height),
+      gap: gs[1] ? Math.round(gs[1].getBoundingClientRect().top - gr.bottom) : 0,
+    };
   })()`);
-  ok('根行是项目头：folders 图标 / 13px / 650 / 28 高，带纸面底与描边',
+  ok('项目卡是纸面卡：有底色 / 描边 / 圆角，根行与展开的子项都在同一张卡里',
+    look.card.bg !== 'rgba(0, 0, 0, 0)' && look.card.shadow !== 'none' && look.card.radius >= 6
+      && look.cardHasKids && look.subInSameCard && look.cardH > look.rootH + 24,
+    JSON.stringify({ card: look.card, cardH: look.cardH, rootH: look.rootH }));
+  ok('根行是项目头：folders 图标 / 13px / 650 / 28 高，自身透明（纸面交给卡片）',
     look.root.ico === '#i-folders' && look.root.fs >= 13 && look.root.fw >= 600 && look.root.h >= 27
-      && look.root.bg !== 'rgba(0, 0, 0, 0)' && look.root.shadow !== 'none',
+      && look.root.bg === 'rgba(0, 0, 0, 0)',
     JSON.stringify(look.root));
   ok('子文件夹行保持轻量：folder 图标 / 12px / 400 / 24 高 / 透明无描边',
     look.sub.ico === '#i-folder' && look.sub.fs === 12 && look.sub.fw === 400 && look.sub.h === 24
       && look.sub.bg === 'rgba(0, 0, 0, 0)' && look.sub.shadow === 'none',
     JSON.stringify(look.sub));
-  ok('多根之间留出间距（分组不粘在一起）且根行缩进基准仍是 6px',
+  ok('多根之间留出间距（卡片不粘在一起）且根行缩进基准仍是 6px',
     look.gap >= 6 && look.root.pad === '6px', `${look.gap} / ${look.root.pad}`);
 
+  /* ---- 展开 / 收起动画：子容器高度从 0 过渡到内容高，结束后回到 auto ---- */
+  await ev(`document.querySelectorAll('.ft-root')[0].click()`);   // 先收起，清干净
+  await new Promise((r) => setTimeout(r, 320));
+  ok('收起动画结束后子容器才被移除（期间行还在 DOM 里做高度过渡）',
+    (await ev(`!!document.querySelectorAll('.ft-group')[0].querySelector('.ft-kids')`)) === false);
+  await ev(`(async () => {
+    document.querySelectorAll('.ft-root')[0].click();
+    await new Promise((r) => setTimeout(r, 20));     // 过渡刚开始的一小段
+    return 1;
+  })()`);   // 展开
+  const animStart = await ev(`(() => {
+    const k = document.querySelectorAll('.ft-group')[0].querySelector('.ft-kids');
+    if (!k) return null;
+    const s = getComputedStyle(k);
+    return { anim: k.classList.contains('anim'), prop: s.transitionProperty,
+      dur: s.transitionDuration, inlineH: k.style.height };
+  })()`);
+  ok('展开时子容器挂上 height 过渡（.anim + 160ms，inline 起点由 JS 写）',
+    !!animStart && animStart.anim && animStart.prop.includes('height')
+      && animStart.dur.includes('0.16') && /px$/.test(animStart.inlineH),
+    JSON.stringify(animStart));
+  await new Promise((r) => setTimeout(r, 320));
+  const animDone = await ev(`(() => {
+    const g = document.querySelectorAll('.ft-group')[0];
+    const k = g.querySelector('.ft-kids');
+    if (!k) return null;
+    return { inlineH: k.style.height, anim: k.classList.contains('anim'),
+      cardH: Math.round(g.getBoundingClientRect().height),
+      rootH: Math.round(g.querySelector('.ft-root').getBoundingClientRect().height) };
+  })()`);
+  ok('展开结束后高度回到 auto（清掉 inline height），卡片随子项撑开',
+    !!animDone && animDone.inlineH === '' && !animDone.anim && animDone.cardH > animDone.rootH + 24,
+    JSON.stringify(animDone));
+
   await ev(`document.querySelectorAll('.ft-root')[0].click()`);
-  await new Promise((r) => setTimeout(r, 140));
+  await new Promise((r) => setTimeout(r, 320));
   const folded = await ev(`[...document.querySelectorAll('.ft-row')].map((r) => r.querySelector('.ft-name').textContent)`);
   ok('折叠一个根只收它自己，另一个根不动', !folded.includes('笔记.md') && folded.includes('业务.md'), folded.join(','));
   await ev(`document.querySelectorAll('.ft-root')[0].click()`);
-  await new Promise((r) => setTimeout(r, 140));
+  await new Promise((r) => setTimeout(r, 320));
 
   // ---- 缩进层级：重画之后不能变平 ----
   /* 踩过的坑：层数原来是读 `row.style.paddingLeft` 反推的，可根行的 6px 写在 CSS
