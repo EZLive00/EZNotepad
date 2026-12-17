@@ -178,10 +178,13 @@ try {
       const i = document.getElementById('setOutline');
       return !!i && i.nextElementSibling && i.nextElementSibling.classList.contains('set-switch');
     })()`)) === true);
-  const lookH = await ev(`document.querySelector('.set-panel').getBoundingClientRect().height`);
+  /* 量布局高度要用 offsetHeight：.modal 进场有 pop 缩放动画，动画没播完时
+     getBoundingClientRect 拿到的是缩放后的值（421.4 → 426.8 → 430），
+     会被误判成「切页高度跳了」。offsetHeight 不受 transform 影响。 */
+  const lookH = await ev(`document.querySelector('.set-panel').offsetHeight`);
   await ev(`document.querySelector('.set-nav [data-page="keys"]').click()`);
   await sleep(120);
-  const keysH = await ev(`document.querySelector('.set-panel').getBoundingClientRect().height`);
+  const keysH = await ev(`document.querySelector('.set-panel').offsetHeight`);
   ok('切到快捷键页，面板高度不跳', Math.abs(lookH - keysH) < 1, `${lookH} → ${keysH}`);
   ok('快捷键按菜单分组', (await ev(`document.querySelectorAll('#setKeysList .key-head').length`)) >= 2,
     String(await ev(`document.querySelectorAll('#setKeysList .key-head').length`)));
