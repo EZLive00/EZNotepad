@@ -36,11 +36,13 @@ let ROW_H = (() => {
 const sideKey = (s) => (s === 'l' ? 'L' : 'R');
 
 /* 对比窗口的上限。
-   引擎本身很快（实测 5 万行 160ms、两份无关的 5 万行 85ms），真正吃资源的是
-   读取、每行一个对象的行模型，以及导出报告（要把每一行都拼成 HTML）。
-   8MB / 5 万行是「两份几万行的日志或导出文件」这个真实场景的上界。 */
-const MAX_BYTES = 8 * 1024 * 1024;
-const MAX_LINES = 50000;
+   不再卡「10MB 以内」：Beyond Compare 的文本比较上限是 500MB（官方 KB），
+   我们的是 JS + WebView，行模型每行一个对象，按实测能稳住的范围定在 128MB / 100 万行
+   （100 万行 ≈ 计算 2~3 秒、堆 ~400MB，已做过 diff 驻留整数化、行号索引改 TypedArray、
+   撤销快照按引用预算收紧）。
+   真正吃资源的是读取、每行一个对象的行模型、全量重算与导出报告。 */
+const MAX_BYTES = 128 * 1024 * 1024;
+const MAX_LINES = 1_000_000;
 
 const fmtSize = (n) => (n >= 1024 * 1024
   ? (n / (1024 * 1024)).toFixed(1) + ' MB'
@@ -78,7 +80,14 @@ const S = {
      把左边改成和右边一样，这一行就从「修改」变成「相同」，随即被折叠掉 ——
      光标当场消失，给人「键盘不管用了」的感觉。钉住它就不动。 */
   pin: -1,
-  lineRow: { l: new Map(), r: new Map() },
+  /* 本侧行号 → 对齐行下标。用 Int32Array（-1 = 不存在）而不是 Map：
+     百万行时两栏两万个 Map 条目的对象头就要几十 MB，而且每次查都走哈希。
+     行数在 recompute 时已知，直接按 lines.length + 2 开表。 */
+  lineRow: { l: new Int32Array(0), r: new Int32Array(0) },
+  /* 当前口径一致、但逐字可能不同时，严格（忽略开关全关）比对下的差异行数。
+     在 recompute 里算一次，别在 updateStats 里按 render 次数反复全量 diff。 */
+  strictDiff: 0,
+  counts: { add: 0, del: 0, chg: 0, same: 0 },
   inline: new Map(),   // 行内字符级 diff 缓存，滚动时不重算
   cur: 0,
   edit: false,
@@ -225,12 +234,26 @@ function applyTheme() {
    全角算 2 个半角单元；制表符不是 1 列，而是跳到下一个 4 列制表位
    （compare.css 的 .cmp-tx 里写着 tab-size: 4，两边要一起改）。 */
 const TAB_UNITS = 4;
-const WIDE_RE = /[\u1100-\u115F\u2E80-\uA4CF\uAC40-\uFFDC]/;
+/* 宽字符区间与 CSS/折行口径一致：全角算 2 列 */
+const ASCII_FAST = /^[\x20-\x7e]*$/;
 const unitsOf = (s) => {
+  /* 纯可打印 ASCII（绝大多数代码/日志行）：长度就是列数。原先逐字符跑正则，
+     50MB 文件两栏光算宽度就要几秒；走快路径后是 C++ 一次扫描 */
+  if (ASCII_FAST.test(s)) return s.length;
   let n = 0;
-  for (const ch of s) {
-    if (ch === '\t') n += TAB_UNITS - (n % TAB_UNITS);
-    else n += WIDE_RE.test(ch) ? 2 : 1;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 9) { n += TAB_UNITS - (n % TAB_UNITS); continue; }
+    if ((c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0xA4CF)
+      || (c >= 0xAC40 && c <= 0xFFDC)) {
+      n += 2;
+      /* 代理对（emoji、扩展区汉字）：按原来 for…of 的口径算一个宽字符，
+         高代理已计 2 列，跳过紧随的低代理，别重复计 */
+      if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {
+        const d = s.charCodeAt(i + 1);
+        if (d >= 0xDC00 && d <= 0xDFFF) i++;
+      }
+    } else n += 1;
   }
   return n;
 };
@@ -255,7 +278,8 @@ function recompute() {
   const L = S.sides.l, R = S.sides.r;
   const hasL = L.loaded, hasR = R.loaded;
   S.inline.clear();
-  S.lineRow = { l: new Map(), r: new Map() };
+  S.lineRow = { l: new Int32Array(0), r: new Int32Array(0) };
+  S.strictDiff = 0;
 
   if (!hasL && !hasR) {
     S.rows = [];
@@ -265,6 +289,7 @@ function recompute() {
     S.units = { l: 0, r: 0 };
     S.uL = new Uint32Array(0);
     S.uR = new Uint32Array(0);
+    S.counts = { add: 0, del: 0, chg: 0, same: 0 };
     return;
   }
 
@@ -281,10 +306,15 @@ function recompute() {
     S.blocks = [];
   }
 
-  S.rows.forEach((row, i) => {
-    if (row.l) S.lineRow.l.set(row.l.no, i);
-    if (row.r) S.lineRow.r.set(row.r.no, i);
-  });
+  /* 本侧行号 → 对齐行下标（-1 表示不存在）。TypedArray 零对象开销，百万行只占 4MB×2 */
+  const lrL = new Int32Array(hasL ? L.lines.length + 2 : 1).fill(-1);
+  const lrR = new Int32Array(hasR ? R.lines.length + 2 : 1).fill(-1);
+  for (let i = 0; i < S.rows.length; i++) {
+    const row = S.rows[i];
+    if (row.l) lrL[row.l.no] = i;
+    if (row.r) lrR[row.r.no] = i;
+  }
+  S.lineRow = { l: lrL, r: lrR };
 
   /* 占位行要能写。
      并排对齐必然让短的一侧补出「这一侧没有对应行」的空位。以前这些空位
@@ -311,6 +341,22 @@ function recompute() {
   if (!hasR) ur = ul;
   if (!hasL) ul = ur;
   S.units = { l: ul, r: ur };
+  S.counts = diffStats(S.rows);
+  /* 「当前口径一致」时还要回答「逐字是不是真的一样」：在这里算一次严格的。
+     原先写在 updateStats 里 —— 每次 render 都把两份大文件重新 diff 一遍，
+     上百万行时一帧就能卡几秒。先做 O(n) 逐行 === 快判，真一致的文件不用再 diff。 */
+  if (S.blocks.length === 0 && (S.opt.ignoreWS || S.opt.ignoreCase)) {
+    let sameRaw = L.lines.length === R.lines.length;
+    if (sameRaw) {
+      for (let i = 0; i < L.lines.length; i++) {
+        if (L.lines[i] !== R.lines[i]) { sameRaw = false; break; }
+      }
+    }
+    if (!sameRaw) {
+      const raw = diffStats(buildSideBySide(L.lines, R.lines, {}).rows);
+      S.strictDiff = raw.add + raw.del + raw.chg;
+    }
+  }
   if (S.cur >= S.blocks.length) S.cur = 0;
   /* 差异清单在这里一次性折好：render 会被滚动和导航频繁调用，不能每次都
      把几万行重扫一遍。rev 变化时清单才重建 DOM。 */
@@ -996,16 +1042,13 @@ function updateStats() {
     if (S.list.open) toggleList(false);
     return;
   }
-  const st = diffStats(S.rows);
+  const st = S.counts;
   const same = st.add + st.del + st.chg === 0;
   /* 「按当前口径一致」不等于「逐字一致」：勾了忽略空白/大小写之后，
      两份文件可能真的每行都有差别。这时还写「完全一致」就是在报告一个
-     比事实更强的结论，用户会拿它当依据。 */
-  let hidden = 0;
-  if (same && (S.opt.ignoreWS || S.opt.ignoreCase)) {
-    const raw = diffStats(buildSideBySide(S.sides.l.lines, S.sides.r.lines, {}).rows);
-    hidden = raw.add + raw.del + raw.chg;
-  }
+     比事实更强的结论，用户会拿它当依据。严格比对的差异行数在 recompute
+     里算好存着（见 S.strictDiff），这里不再重算。 */
+  const hidden = same && (S.opt.ignoreWS || S.opt.ignoreCase) ? S.strictDiff : 0;
   const verdict = same
     ? (hidden ? tt('忽略空白/大小写后一致，逐字并不相同') : tt('两侧内容完全一致'))
     : tt('修改 {chg} 行，仅左 {del} 行，仅右 {add} 行，差异 {n} 处', { chg: st.chg, del: st.del, add: st.add, n: S.blocks.length });
@@ -1533,13 +1576,14 @@ function scanHits() {
   for (const side of ['l', 'r']) {
     const st = S.sides[side];
     if (!st.loaded) continue;
+    const lr = S.lineRow[side];
     for (let i = 0; i < st.lines.length; i++) {
       const raw = st.lines[i];
       const hay = S.opt.ignoreCase ? raw.toLowerCase() : raw;
       let at = hay.indexOf(needle);
       while (at >= 0) {
-        const mi = S.lineRow[side].get(i + 1);
-        if (mi != null) {
+        const mi = i + 1 < lr.length ? lr[i + 1] : -1;
+        if (mi >= 0) {
           S.find.map.add(side + ':' + mi);
           if (!seen.has(mi)) { seen.add(mi); S.find.hits.push({ side, mi }); }
         }
@@ -1700,6 +1744,11 @@ async function loadSide(side, path, opts = {}) {
   }
   if (opts.defer) return true;    // 成对打开时交给 loadPair 统一算一次
 
+  /* 单独打开一侧时也要在重算前把「正在比较」画出来 —— 大文件的计算是同步的 */
+  if (lines.length > 20000) {
+    toast(tt('正在比较 {n} 行…', { n: lines.length }));
+    await nextPaint();
+  }
   S.pending = null;
   S.ver++;
   recompute();
@@ -1956,8 +2005,9 @@ function focusAt(side, line, col, opts) {
   const lines = S.sides[side].lines;
   line = Math.min(Math.max(1, line | 0), Math.max(1, lines.length));
   col = Math.min(Math.max(0, col | 0), (lines[line - 1] || '').length);
-  let i = S.lineRow[side].get(line);
-  if (i == null) return;
+  const lr = S.lineRow[side];
+  let i = line < lr.length ? lr[line] : -1;
+  if (i < 0) return;
   /* 折叠时这一行可能刚好不在屏幕上（撤销把内容还原成和对面一样，它就从
      「修改」变成了「相同」，随即被收起）。退到最近的一条可见行 —— 宁可
      光标差一行，也不能让它掉到 body 上：那样键盘就彻底没反应了。 */
@@ -2045,7 +2095,11 @@ function flush() {
  */
 function snapshot(st) {
   st.undo.push(st.lines.slice());
-  if (st.undo.length > 120) st.undo.shift();
+  /* 步数上限 120，但整份行数组的副本在大文件上不小（100 万行 = 8MB 引用/步）：
+     按 800 万引用（64MB）的预算收紧大文档的步数，别让编辑上百次把撤销栈堆到上 GB。
+     小文档仍保持 120 步不变。 */
+  const maxSteps = Math.max(4, Math.min(120, Math.floor(8_000_000 / Math.max(1, st.lines.length))));
+  while (st.undo.length > maxSteps) st.undo.shift();
   st.redo.length = 0;
 }
 
@@ -2663,12 +2717,16 @@ async function save() {
 async function saveReport() {
   const p = await be.pickSavePath(tt('对比报告.html'));
   if (!p) return;
-  const st = diffStats(S.rows);
-  const rowHtml = (side) => S.rows.map((r) => {
+  const st = S.counts;
+  const rowHtml = (side) => S.rows.map((r, idx) => {
     const c = side === 'l' ? r.l : r.r;
     if (!c) return '<div class="row void"><span class="ln"></span><span class="tx"></span></div>';
     let t = esc(c.text);
-    if (r.kind === 'chg' && r.l && r.r) t = side === 'l' ? inlineDiff(r.l.text, r.r.text).l : inlineDiff(r.l.text, r.r.text).r;
+    if (r.kind === 'chg' && r.l && r.r) {
+      let d = S.inline.get(idx);
+      if (!d) { d = inlineDiff(r.l.text, r.r.text); S.inline.set(idx, d); }
+      t = side === 'l' ? d.l : d.r;
+    }
     const cls = r.kind === 'same' ? '' : 'diff';
     return `<div class="row ${cls}"><span class="ln">${c.no}</span><span class="tx">${t}</span></div>`;
   }).join('');
@@ -2689,7 +2747,9 @@ mark{background:rgba(217,43,43,.2);color:inherit}mark.rem{background:rgba(217,43
 <div class="bar"><span>${tt('修改 {n} 行', { n: st.chg })}</span><span>${tt('仅左 {n} 行', { n: st.del })}</span><span>${tt('仅右 {n} 行', { n: st.add })}</span><span>${tt('差异 {n} 处', { n: S.blocks.length })}</span></div>
 <div class="grid"><div class="col"><div class="head">${esc(S.sides.l.name || tt('左'))}</div>${rowHtml('l')}</div>
 <div class="col"><div class="head">${esc(S.sides.r.name || tt('右'))}</div>${rowHtml('r')}</div></div>`;
-  await be.writeBinary(p, new TextEncoder().encode(html));
+  /* 报告是 UTF-8 文本，直接走 saveText：writeBinary 会把每个字节展开成 JSON
+     数字数组（Array.from），大报告光序列化就要很久、还多占几倍内存 */
+  await be.saveText({ path: p, content: html, encoding: 'UTF-8', bom: false });
   toast(tt('报告已导出：') + be.baseName(p));
 }
 

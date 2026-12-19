@@ -27,16 +27,44 @@ const MAX_DEPTH = 24;
  * @returns {Array<{type:'same'|'add'|'del', a?:number, b?:number}>}  a/b 为 0 基行号
  */
 export function diffLines(aLines, bLines, opt = {}) {
-  const A = aLines.map((l) => norm(l, opt));
-  const B = bLines.map((l) => norm(l, opt));
-  return lcsOps(A, B, 0, 0, 0);
+  /* 归一化后的每一行先驻留成整数 id，后面 DP、锚点计数、LIS 全在 int 上做：
+     百万行级文件的对比耗时与内存大头就在这里，字符串互比/字符串当 Map 键太贵。
+     id 从 1 开始，0 留空。 */
+  const ids = new Map();
+  let next = 1;
+  const A = new Int32Array(aLines.length);
+  const B = new Int32Array(bLines.length);
+  for (let i = 0; i < aLines.length; i++) {
+    const s = norm(aLines[i], opt);
+    let id = ids.get(s);
+    if (id === undefined) { id = next++; ids.set(s, id); }
+    A[i] = id;
+  }
+  for (let j = 0; j < bLines.length; j++) {
+    const s = norm(bLines[j], opt);
+    let id = ids.get(s);
+    if (id === undefined) { id = next++; ids.set(s, id); }
+    B[j] = id;
+  }
+  /* 锚点切分用的计数表在整次 diffLines 里共用一份、用完即清：
+     递归里每次新建 Int32Array(next) 会在大文件上反复分配几 MB（甚至 10 万次）。 */
+  const scratch = {
+    next,
+    cntA: new Int32Array(next),
+    cntB: new Int32Array(next),
+    posB: new Int32Array(next),
+    touchedA: [],
+    touchedB: [],
+  };
+  return lcsOps(A, B, 0, 0, 0, scratch);
 }
 
 /**
  * 求 [A] 到 [B] 的操作序列。offA / offB 是这两段在原文件里的起始行号 ——
  * 两侧偏移**必须分开传**，递归切分后左右不再同步。
+ * A / B 是归一化行的整数 id（Int32Array）。
  */
-function lcsOps(A, B, offA, offB, depth) {
+function lcsOps(A, B, offA, offB, depth, scratch) {
   const n = A.length, m = B.length;
 
   // 段内先剥公共前后缀：递归切出来的碎片多半同头同尾，剥掉能省下整张 DP 表
@@ -46,31 +74,38 @@ function lcsOps(A, B, offA, offB, depth) {
   while (eA >= p && eB >= p && A[eA] === B[eB]) { eA--; eB--; }
   const sameCount = n - 1 - eA;          // 后缀长度，左右一致
 
-  const head = [];
-  for (let k = 0; k < p; k++) head.push({ type: 'same', a: offA + k, b: offB + k });
-  const tail = [];
+  const head = new Array(p);
+  for (let k = 0; k < p; k++) head[k] = { type: 'same', a: offA + k, b: offB + k };
+  const tail = new Array(sameCount);
 
   const an = eA - p + 1, bn = eB - p + 1;
   let mid;
   if (an === 0 && bn === 0) {
     mid = [];
   } else if (an === 0) {
-    mid = [];
-    for (let j = 0; j < bn; j++) mid.push({ type: 'add', b: offB + p + j });
+    mid = new Array(bn);
+    for (let j = 0; j < bn; j++) mid[j] = { type: 'add', b: offB + p + j };
   } else if (bn === 0) {
-    mid = [];
-    for (let i = 0; i < an; i++) mid.push({ type: 'del', a: offA + p + i });
+    mid = new Array(an);
+    for (let i = 0; i < an; i++) mid[i] = { type: 'del', a: offA + p + i };
   } else {
     const sa = A.slice(p, eA + 1), sb = B.slice(p, eB + 1);
     if (an * bn <= DP_CELLS) mid = dpOps(sa, sb, offA + p, offB + p);
     else if (depth >= MAX_DEPTH) mid = coarseOps(sa, sb, offA + p, offB + p);
-    else mid = anchoredOps(sa, sb, offA + p, offB + p, depth);
+    else mid = anchoredOps(sa, sb, offA + p, offB + p, depth, scratch);
   }
 
   for (let k = 0; k < sameCount; k++) {
-    tail.push({ type: 'same', a: offA + eA + 1 + k, b: offB + eB + 1 + k });
+    tail[k] = { type: 'same', a: offA + eA + 1 + k, b: offB + eB + 1 + k };
   }
   return head.concat(mid, tail);
+}
+
+/** 把一批 op 追加到目标数组。不用 `push(...arr)` —— 几十万条时会触发
+ *  参数上限（RangeError: Maximum call stack size exceeded），大文件必踩 */
+function appendOps(dst, src) {
+  for (let i = 0; i < src.length; i++) dst.push(src[i]);
+  return dst;
 }
 
 /** 经典 LCS 动态规划，输出最小编辑脚本。只在该段能放下 DP 表时调用 */
@@ -107,54 +142,65 @@ function dpOps(A, B, offA, offB) {
  * 作为锚点。重复行（空行、表格分隔线）不当锚点 —— 它们的位置本来就多解，
  * 拿来定位只会把差异切碎。
  */
-function anchoredOps(A, B, offA, offB, depth) {
-  const cntA = new Map(), cntB = new Map(), posB = new Map();
-  for (const s of A) cntA.set(s, (cntA.get(s) || 0) + 1);
-  for (let j = 0; j < B.length; j++) {
-    const s = B[j];
-    cntB.set(s, (cntB.get(s) || 0) + 1);
-    posB.set(s, j);
-  }
-  const cand = [];
+function anchoredOps(A, B, offA, offB, depth, scratch) {
+  const { cntA, cntB, posB, touchedA, touchedB } = scratch;
+  touchedA.length = 0;
+  touchedB.length = 0;
   for (let i = 0; i < A.length; i++) {
     const s = A[i];
-    if (cntA.get(s) === 1 && cntB.get(s) === 1) cand.push([i, posB.get(s)]);
+    if (cntA[s]++ === 0) touchedA.push(s);
   }
-  if (!cand.length) return coarseOps(A, B, offA, offB);
+  for (let j = 0; j < B.length; j++) {
+    const s = B[j];
+    if (cntB[s]++ === 0) touchedB.push(s);
+    posB[s] = j;
+  }
+  /* 两侧都只出现一次的行（id）→ 候选锚点 (i, j) 成对存在 ci / cj 里，
+     不建 1M 个小数组；计数表在取完候选后立刻清零，子递归可以复用同一份 */
+  const ci = [], cj = [];
+  for (let i = 0; i < A.length; i++) {
+    const s = A[i];
+    if (cntA[s] === 1 && cntB[s] === 1) { ci.push(i); cj.push(posB[s]); }
+  }
+  for (let k = 0; k < touchedA.length; k++) cntA[touchedA[k]] = 0;
+  for (let k = 0; k < touchedB.length; k++) cntB[touchedB[k]] = 0;
+  if (!ci.length) return coarseOps(A, B, offA, offB);
 
-  const anchors = lisByJ(cand);
+  const anchors = lisByJ(ci, cj);       // 返回的是 ci/cj 的下标
   const ops = [];
   let ai = 0, bi = 0;
-  for (const [i, j] of anchors) {
+  for (const k of anchors) {
+    const i = ci[k], j = cj[k];
     if (i > ai || j > bi) {
-      ops.push(...lcsOps(A.slice(ai, i), B.slice(bi, j), offA + ai, offB + bi, depth + 1));
+      appendOps(ops, lcsOps(A.slice(ai, i), B.slice(bi, j), offA + ai, offB + bi, depth + 1, scratch));
     }
     ops.push({ type: 'same', a: offA + i, b: offB + j });
     ai = i + 1; bi = j + 1;
   }
   if (ai < A.length || bi < B.length) {
-    ops.push(...lcsOps(A.slice(ai), B.slice(bi), offA + ai, offB + bi, depth + 1));
+    appendOps(ops, lcsOps(A.slice(ai), B.slice(bi), offA + ai, offB + bi, depth + 1, scratch));
   }
   return ops;
 }
 
-/** 候选锚点已按 A 的行号升序，取其中 B 行号的最长严格递增子序列 */
-function lisByJ(cand) {
-  const tails = [], idx = [], prev = new Array(cand.length).fill(-1);
-  for (let k = 0; k < cand.length; k++) {
-    const j = cand[k][1];
+/** 候选锚点按 A 的行号升序（ci / cj 平行数组），取其中 B 行号的最长严格递增子序列 */
+function lisByJ(ci, cj) {
+  const n = ci.length;
+  const tails = [], tailK = [], prev = new Int32Array(n).fill(-1);
+  for (let k = 0; k < n; k++) {
+    const j = cj[k];
     let lo = 0, hi = tails.length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
       if (tails[mid] < j) lo = mid + 1;
       else hi = mid;
     }
-    if (lo > 0) prev[k] = idx[lo - 1];
-    tails[lo] = j; idx[lo] = k;
+    if (lo > 0) prev[k] = tailK[lo - 1];
+    tails[lo] = j; tailK[lo] = k;
   }
   const out = [];
-  let k = idx.length ? idx[idx.length - 1] : -1;
-  while (k >= 0) { out.push(cand[k]); k = prev[k]; }
+  let k = tailK.length ? tailK[tailK.length - 1] : -1;
+  while (k >= 0) { out.push(k); k = prev[k]; }
   return out.reverse();
 }
 

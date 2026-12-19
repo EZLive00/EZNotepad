@@ -1893,7 +1893,7 @@ ok('--dk 不进文件（白名单不认它）', sanitizeSpanStyle('color:#ce2c31
 
   /* ③ 制表符按 4 列制表位算（与 CSS tab-size 配套） */
   ok('制表符按 4 列制表位算（unitsOf）',
-    /const TAB_UNITS = 4;/.test(cmp) && /ch === '\\t'/.test(cmp));
+    /const TAB_UNITS = 4;/.test(cmp) && /c === 9/.test(cmp));
   ok('.cmp-tx 的 tab-size 与 TAB_UNITS 一致', /\.cmp-tx \{[^}]*tab-size: 4;/.test(cmpCss));
 
   /* ④ IME 组字期间不重建宿主、不吃结构键 / 全局快捷键 */
@@ -1928,6 +1928,40 @@ ok('--dk 不进文件（白名单不认它）', sanitizeSpanStyle('color:#ce2c31
     /\.wysiwyg \.w-li \{[^}]*padding-left:\s*calc\(1\.15em \+ var\(--li-indent, 0\) \* 1\.55em\)/.test(css)
       && /\.wysiwyg \.w-li-marker \{[^}]*min-width:\s*1\.15em[^}]*font-size:\s*\.96em/.test(css)
       && /\.wysiwyg \.w-li \{[^}]*gap:\s*8px/.test(css));
+}
+
+/* ---------- 对比窗口：大文件上限与减负（源码级不变量） ----------
+   用户反馈「限制文件大小 10MB 不太合理」。上限从 8MB / 5 万行提到 128MB / 100 万行
+   （Beyond Compare 文本比较官方上限 500MB），并顺手把撑不住的大文件热点减负。 */
+{
+  const cmp = fs.readFileSync('src/js/compare.js', 'utf8');
+  const diff = fs.readFileSync('src/js/diff.js', 'utf8');
+  ok('对比上限：单文件 128MB / 100 万行',
+    /const MAX_BYTES = 128 \* 1024 \* 1024;/.test(cmp) && /const MAX_LINES = 1_000_000;/.test(cmp));
+  ok('对比上限：超限仍是先问大小不读 + 行数超限不加载',
+    cmp.includes('if (size > MAX_BYTES)') && cmp.includes('if (lines.length > MAX_LINES)'));
+  ok('行号索引是 Int32Array（不再用 Map）',
+    /lineRow: \{ l: new Int32Array\(0\), r: new Int32Array\(0\) \}/.test(cmp)
+      && /lrL\[row\.l\.no\] = i;/.test(cmp) && !/S\.lineRow\[side\]\.get/.test(cmp));
+  ok('严格比对在 recompute 里算一次，updateStats 不再重算',
+    /S\.strictDiff = 0;/.test(cmp)
+      && /if \(!sameRaw\) \{[\s\S]{0,120}S\.strictDiff = raw\.add \+ raw\.del \+ raw\.chg;/.test(cmp)
+      && !/diffStats\(buildSideBySide\(S\.sides\.l\.lines/.test(cmp));
+  ok('撤销快照按引用预算收紧大文档步数（小文档仍 120）',
+    /8_000_000/.test(cmp) && /Math\.min\(120,/.test(cmp) && /st\.undo\.length > maxSteps/.test(cmp));
+  ok('diff：行驻留整数 id + 锚点计数表 TypedArray 复用',
+    /const ids = new Map\(\);/.test(diff) && /new Int32Array\(next\)/.test(diff) && /touchedA/.test(diff));
+  ok('diff：大段追加不用 push(...arr)（几十万条会 RangeError）',
+    /function appendOps\(dst, src\)/.test(diff) && !/ops\.push\(\.\.\.lcsOps/.test(diff));
+  ok('unitsOf 纯 ASCII 快路径（50MB 文件宽度计算从数秒降到一次扫描）',
+    /const ASCII_FAST = \/\^\[\\x20-\\x7e\]\*\$\/;/.test(cmp) && /if \(ASCII_FAST\.test\(s\)\) return s\.length;/.test(cmp));
+}
+{
+  const A = ['头', '尾'];
+  const B = ['头', ...Array.from({ length: 150000 }, (_, i) => `插 ${i}`), '尾'];
+  const ops = diffLines(A, B, { ignoreWS: true });
+  eq('大插入（15 万行）不触发参数上限', ops.filter((o) => o.type === 'add').length, 150000);
+  eq('大插入两侧公共行保留', ops.filter((o) => o.type === 'same').length, 2);
 }
 
 /* ---------- 汇总 ---------- */

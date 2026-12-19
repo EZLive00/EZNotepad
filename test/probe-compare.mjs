@@ -42,8 +42,18 @@ B.splice(1200, 0, '新增一', '新增二', '新增三', '新增四', '新增五
 fs.writeFileSync(p('big-a.txt'), A.join('\n') + '\n', 'utf8');
 fs.writeFileSync(p('big-b.txt'), B.join('\n') + '\n', 'utf8');
 
-/* 60001 行：超过 50000 的上限（内容行 60000 + 结尾换行后的空行） */
-fs.writeFileSync(p('over.txt'), Array.from({ length: 60000 }, (_, i) => `第 ${i} 行`).join('\n') + '\n', 'utf8');
+/* 100 万行内容 + 结尾换行 = 1000001 行：超过 100 万行的上限（MAX_LINES）
+   分块写，别在探针进程里一次性拼出 100 万行的数组 */
+{
+  const fd = fs.openSync(p('over.txt'), 'w');
+  const CHUNK = 20000;
+  for (let start = 0; start < 1000000; start += CHUNK) {
+    let s = '';
+    for (let i = 0; i < CHUNK; i++) s += `第 ${start + i} 行\n`;
+    fs.writeSync(fd, s);
+  }
+  fs.closeSync(fd);
+}
 
 /* 编辑 / 排序用的小夹具：6 行 + 结尾空行，order 打乱，含中文与数字 */
 const EDIT_A = ['zeta 末行', 'alpha 首行', 'mmm 中间', 'beta 次行', '2020 年份', '第 3 章'];
@@ -363,7 +373,7 @@ try {
     nameL: document.getElementById('nameL').textContent,
   })`);
   ok('超限时显示警示条', !over.warnHidden, JSON.stringify(over.warn));
-  ok('警示条写明行列数与上限', /60001/.test(over.warn) && /50000/.test(over.warn), over.warn);
+  ok('警示条写明行列数与上限', /1000001/.test(over.warn) && /1000000/.test(over.warn), over.warn);
   ok('超限的一侧没有被加载', over.nameL !== 'over.txt', `nameL=${over.nameL}`);
   /* 失败的一侧清成空白可写区：既不留上一轮的旧文件（那会给出一个看似正常的
      结论），也不留一块点不动的死区 —— 原因已经在警示条里说清楚了 */
