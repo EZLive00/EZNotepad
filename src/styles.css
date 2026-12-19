@@ -3003,9 +3003,13 @@ body[data-theme="dark"] .wysiwyg .w-text span[style*="--dk"] { color: var(--dk) 
   user-select: none; font-variant-numeric: tabular-nums; font-size: .96em;
 }
 .wysiwyg .w-li[data-list="task"] .w-li-marker { display: none; }
-/* 列表项的子内容块（lc）：无标记，正文对齐所属项的正文列（标记列 1.15em + 间隙 8px） */
+/* 列表项的子内容块（lc）：无标记，正文缩进到所属列表项的文字列 ——
+   lc 自己的层缩进（同 .w-li 的 padding-left：1.15em + 层缩进）+ 标记列
+   （.w-li-marker 的 min-width:1.15em 且字号 .96em → 1.15em * .96）再 + 间隙 8px。
+   ⛔ 漏掉标记列会让正文顶到项目符号下面，看起来像没缩进、对齐的是行头。 */
 .wysiwyg .w-lc {
-  margin: .28em 0; padding-left: calc(1.15em + 8px + var(--li-indent, 0) * 1.55em);
+  margin: .28em 0;
+  padding-left: calc(1.15em + 1.15em * .96 + 8px + var(--li-indent, 0) * 1.55em);
 }
 .wysiwyg .w-check {
   flex: none; width: 14px; height: 14px; margin: 0 2px 0 0;

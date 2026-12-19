@@ -2298,6 +2298,16 @@ window.__run = () => {
     renderMarkdown('- 甲\n\n  子内容').includes('<ul><li>甲<p class="md-li-cont">子内容</p></li></ul>'));
   has('预览：空行不把同类型列表拆成两个',
     (renderMarkdown('- 甲\n\n- 乙').match(/<ul>/g) || []).length === 1);
+  {
+    /* 子内容块的正文必须对齐所属列表项的文字列（序号/圆点之后），不能对齐列表行头 */
+    T.reset('- 父\n  - 子\n    子内容');
+    const lcEl = root.children[2];
+    const lcLeft = lcEl.querySelector('.w-text').getBoundingClientRect().left;
+    const liLeft = root.children[1].querySelector('.w-text').getBoundingClientRect().left;
+    const headLeft = root.children[1].getBoundingClientRect().left;
+    has('子内容正文对齐所属项的文字列（与 li 正文同起列）', Math.abs(lcLeft - liLeft) < 0.8);
+    has('子内容正文比列表行头明显缩进', lcLeft - headLeft > 20);
+  }
 
   /* ============ 视口渲染（超大文档路径） ============ */
   {

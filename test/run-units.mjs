@@ -1915,6 +1915,21 @@ ok('--dk 不进文件（白名单不认它）', sanitizeSpanStyle('color:#ce2c31
     /const emptyT = document\.querySelector\('#emptyState \.cmp-empty-t'\);[\s\S]{0,160}emptyT\.textContent = same && hidden \? verdict/.test(cmp));
 }
 
+/* ---------- 列表子内容块 lc 的对齐（源码级不变量） ----------
+   用户反馈：子内容正文对齐到了列表行头，而不是「序号后面的正文」。
+   lc 的 padding-left 必须 = .w-li 的层缩进（1.15em + indent*1.55em）
+   + 标记列（min-width 1.15em × 字号 .96em）+ 间隙 8px。 */
+{
+  const css = fs.readFileSync('src/styles.css', 'utf8');
+  const lcRule = (css.match(/\.wysiwyg \.w-lc \{[^}]*\}/) || [''])[0];
+  ok('lc 正文缩进含标记列与间隙（对齐序号后的正文，不是行头）',
+    /padding-left:\s*calc\(\s*1\.15em \+ 1\.15em \* \.96 \+ 8px \+ var\(--li-indent, 0\) \* 1\.55em\s*\)/.test(lcRule));
+  ok('lc 的对齐公式与 .w-li / .w-li-marker 的实际尺寸一致',
+    /\.wysiwyg \.w-li \{[^}]*padding-left:\s*calc\(1\.15em \+ var\(--li-indent, 0\) \* 1\.55em\)/.test(css)
+      && /\.wysiwyg \.w-li-marker \{[^}]*min-width:\s*1\.15em[^}]*font-size:\s*\.96em/.test(css)
+      && /\.wysiwyg \.w-li \{[^}]*gap:\s*8px/.test(css));
+}
+
 /* ---------- 汇总 ---------- */
 const fail = out.filter((r) => !r.ok);
 out.forEach((r) => {
