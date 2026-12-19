@@ -281,6 +281,27 @@ body {
   position: relative;
 }
 
+/* 空态：两侧内容完全一致 + 「只看差异」，正文被折得一行不剩。
+   盖在正文区上说明原因，而不是留两片空白让人以为窗口坏了。
+   只有按钮接收指针事件，其余穿透。 */
+.cmp-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding-bottom: 24px;
+  pointer-events: none;
+  background: var(--bg-panel);
+}
+.cmp-empty[hidden] { display: none; }
+.cmp-empty-t { font-size: 13px; color: var(--fg-soft); }
+.cmp-empty-sub { font-size: var(--fs-1); color: var(--fg-faint); }
+.cmp-empty .cmp-btn { pointer-events: auto; margin-top: 4px; }
+
 .cmp-pane {
   min-width: 0;
   display: flex;
@@ -400,6 +421,10 @@ body {
      文字会压到下一行上去。line-break: anywhere 再压掉中文的避头尾规则：
      否则行首遇到「，」会提前一个字换行，同样对不上。 */
   white-space: pre-wrap;
+  /* 与 compare.js 的 TAB_UNITS 一致：制表符按 4 列制表位算宽度。
+     两处只要差一个数，含 tab 的长行算出来的折行数就和浏览器排的不一样，
+     行高与真实高度对不上（后面的行会叠在一起或留缝） */
+  tab-size: 4;
   word-break: break-all;
   overflow-wrap: anywhere;
   line-break: anywhere;

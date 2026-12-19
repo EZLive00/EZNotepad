@@ -1850,6 +1850,71 @@ ok('--dk 不进文件（白名单不认它）', sanitizeSpanStyle('color:#ce2c31
     css.includes('content: attr(data-ph);') && css.includes('.wysiwyg.w-empty-doc > .w-block::before'));
 }
 
+/* ---------- 对比窗口：只看差异空态 / 编辑补行（源码级不变量 111、112） ----------
+   用户报的两个现象：① 全选粘贴后左边上面几行不显示，滚一下又出现；
+   ② 两侧内容完全一致时勾「只看差异」，正文没有消失。 */
+{
+  const cmp = fs.readFileSync('src/js/compare.js', 'utf8');
+  const cmpHtml = fs.readFileSync('src/compare.html', 'utf8');
+  const cmpCss = fs.readFileSync('src/css/compare.css', 'utf8');
+
+  /* ① 编辑态光标行仍在视口内时不许直接 return：视口滚到未渲染区要 growRows 补行 */
+  const activeAt = cmp.indexOf('const active = document.activeElement;');
+  const activeBlock = cmp.slice(activeAt, cmp.indexOf('S.sig[side] = sig;', activeAt));
+  ok('renderRows 编辑态不再早退：缺行时用 growRows 补齐',
+    activeAt > 0 && !/if \(ai >= first && ai <= last\) return;/.test(activeBlock)
+      && /if \(ai >= first && ai <= last\) \{/.test(activeBlock)
+      && /growRows\(side, first, last\);/.test(activeBlock));
+
+  /* ② buildView：去掉「没有差异块就铺回全文」的短路；空白起点/单行空文件豁免 */
+  const bvAt = cmp.indexOf('function buildView() {');
+  const bv = cmp.slice(bvAt, cmp.indexOf('/** 模型行下标 → 屏幕行位', bvAt));
+  ok('buildView 不再因「没有差异块」把全文铺回来',
+    bvAt > 0 && !bv.includes('!S.blocks.length)') && !/blocks\.length[\s\S]{0,30}new Array/.test(bv));
+  ok('buildView 只在仍有差异块时钉住光标行', bv.includes('S.edit && S.blocks.length && S.pin >= 0'));
+  ok('buildView 豁免空白起点/单行空文件，留住编辑入口',
+    bv.includes("isBlankSide('l') && isBlankSide('r')") && bv.includes('total <= 1'));
+  ok('buildView 把查找命中连同上下文露出', /S\.find\.on && c[\s\S]{0,80}markAround\(c\.mi\)/.test(bv));
+
+  /* 空态提示 DOM 与开关 */
+  ok('compare.html 有空态提示与「显示全部内容」按钮',
+    /id="emptyState"[^>]*hidden/.test(cmpHtml) && cmpHtml.includes('id="emptyShowAll"')
+      && cmpHtml.includes('data-i18n="两侧内容完全一致"'));
+  ok('render 按「视图为空且模型非空」开关空态提示',
+    /emptyEl\.hidden = !\(S\.view\.length === 0 && S\.rows\.length > 0\)/.test(cmp));
+  ok('空态按钮关掉只看差异并聚焦左侧第一行',
+    /emptyShowAll\.onclick = \(\) => \{[\s\S]{0,260}S\.opt\.collapse = false[\s\S]{0,260}focusAt\('l', 1, 0\)/.test(cmp));
+  ok('空态下全选仍能展开：不拿「有差异块」或「视图非空」当前提',
+    /function selectAllSide\(side\) \{[\s\S]*?if \(!side \|\| !S\.rows\.length\) return;[\s\S]*?if \(S\.opt\.collapse\) \{/.test(cmp));
+  ok('空态样式只盖正文、按钮仍可点',
+    /\.cmp-empty \{[\s\S]{0,320}pointer-events: none;/.test(cmpCss)
+      && /\.cmp-empty\[hidden\] \{ display: none; \}/.test(cmpCss)
+      && /\.cmp-empty \.cmp-btn \{[^}]*pointer-events: auto;/.test(cmpCss));
+
+  /* ③ 制表符按 4 列制表位算（与 CSS tab-size 配套） */
+  ok('制表符按 4 列制表位算（unitsOf）',
+    /const TAB_UNITS = 4;/.test(cmp) && /ch === '\\t'/.test(cmp));
+  ok('.cmp-tx 的 tab-size 与 TAB_UNITS 一致', /\.cmp-tx \{[^}]*tab-size: 4;/.test(cmpCss));
+
+  /* ④ IME 组字期间不重建宿主、不吃结构键 / 全局快捷键 */
+  ok('组字期间 onInput 只记 pending 不排防抖', /if \(composing \|\| e\.isComposing\) return;/.test(cmp));
+  ok('组字开始/结束事件成对绑定，结束兜底提交',
+    /compositionstart[\s\S]{0,160}compositionend[\s\S]{0,220}commitPending\(\)/.test(cmp));
+  ok('onKey 与全局快捷键都不吃组字中的按键',
+    /function onKey\(e\) \{[\s\S]{0,260}if \(e\.isComposing \|\| e\.keyCode === 229\) return;/.test(cmp)
+      && /tag === 'INPUT' \|\| tag === 'TEXTAREA'\) return;[\s\S]{0,160}if \(e\.isComposing\) return;/.test(cmp));
+
+  /* ⑤ 右键菜单：右键不破坏跨行选区；粘贴不靠 execCommand('paste') */
+  ok('右键按下不恢复 contenteditable（保住跨行选区）',
+    /cv\.addEventListener\('mousedown', \(e\) => \{[\s\S]{0,320}if \(e\.button !== 0\) return;/.test(cmp));
+  ok('右键「粘贴」走异步剪贴板带超时兜底，失败明确提示 Ctrl+V',
+    /navigator\.clipboard\.readText\(\)/.test(cmp) && /toast\(tt\('请按 Ctrl\+V 粘贴'\)\)/.test(cmp)
+      && !/clip\('paste'\)/.test(cmp));
+  ok('Shift+Tab 反缩进一级', /if \(e\.shiftKey\) unindent\(side, p\.line - 1, p\.col\);/.test(cmp));
+  ok('空态标题与状态栏同一口径（忽略空白/大小写时不说逐字一致）',
+    /const emptyT = document\.querySelector\('#emptyState \.cmp-empty-t'\);[\s\S]{0,160}emptyT\.textContent = same && hidden \? verdict/.test(cmp));
+}
+
 /* ---------- 汇总 ---------- */
 const fail = out.filter((r) => !r.ok);
 out.forEach((r) => {

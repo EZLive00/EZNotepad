@@ -1788,6 +1788,84 @@ try {
     JSON.stringify(ctxLabels));
   await cmp.ev(`(() => { const m = document.querySelector('.ctx-menu'); if (m) m.remove(); })()`);
 
+  /* ---------- 22. 两侧完全一致 + 只看差异：正文清空 + 空态；编辑态滚屏补行 ----------
+     用户报的两个现象：① 全选粘贴后左边上部几行不显示、滚一下又出现；
+     ② 两侧内容完全一致时勾「只看差异」正文没有消失。 */
+  const sameLines = Array.from({ length: 40 }, (_, i) => `同一行 same-${i + 1}`);
+  fs.writeFileSync(p('same-a.txt'), sameLines.join('\n') + '\n', 'utf8');
+  fs.writeFileSync(p('same-b.txt'), sameLines.join('\n') + '\n', 'utf8');
+  await openPair(p('same-a.txt'), p('same-b.txt'), true);
+  await useWide();
+  await sleep(500);
+  const sameFold = await cmp.ev(`({
+    rows: document.querySelectorAll('#rowsL .cmp-row').length,
+    empty: !document.getElementById('emptyState').hidden,
+    stat: document.getElementById('stat').textContent,
+  })`);
+  ok('两侧完全一致 + 只看差异：正文清空、空态出现',
+    sameFold.rows === 0 && sameFold.empty, JSON.stringify(sameFold));
+  ok('状态栏仍报「完全一致」', /完全一致/.test(sameFold.stat), sameFold.stat);
+
+  await cmp.ev(`document.getElementById('emptyShowAll').click()`);
+  await sleep(600);
+  const sameShown = await cmp.ev(`({
+    fold: document.getElementById('optFold').checked,
+    rows: document.querySelectorAll('#rowsL .cmp-row').length,
+    empty: document.getElementById('emptyState').hidden,
+    focus: (document.activeElement.className || '').indexOf('cmp-tx') >= 0,
+  })`);
+  ok('空态「显示全部内容」关掉只看差异、铺回全文并聚焦左侧',
+    sameShown.fold === false && sameShown.rows > 0 && sameShown.empty === true && sameShown.focus,
+    JSON.stringify(sameShown));
+
+  await cmp.ev(`document.getElementById('optFold').click()`);
+  await sleep(500);
+  const sameAgain = await cmp.ev(`({
+    rows: document.querySelectorAll('#rowsL .cmp-row').length,
+    empty: !document.getElementById('emptyState').hidden,
+  })`);
+  ok('再勾「只看差异」正文再次清空', sameAgain.rows === 0 && sameAgain.empty, JSON.stringify(sameAgain));
+
+  /* 空态下 Ctrl+A 仍要能把全文选出来（接着粘贴才有落点） */
+  await pressKey(65, 'a', 'KeyA', 2);
+  await sleep(500);
+  const sameAll = await cmp.ev(`({
+    fold: document.getElementById('optFold').checked,
+    sel: String(getSelection()).length,
+    empty: document.getElementById('emptyState').hidden,
+  })`);
+  ok('空态下 Ctrl+A 展开折叠并全选全文',
+    sameAll.fold === false && sameAll.sel > 100 && sameAll.empty === true, JSON.stringify(sameAll));
+
+  /* 编辑态滚屏：光标行仍在视口内时也必须把缺的行补上（旧代码在这一支直接 return） */
+  const scrollLines = Array.from({ length: 300 }, (_, i) => `滚动行 scroll-${i + 1}`);
+  fs.writeFileSync(p('scroll-a.txt'), scrollLines.join('\n') + '\n', 'utf8');
+  fs.writeFileSync(p('scroll-b.txt'), scrollLines.join('\n') + '\n', 'utf8');
+  await openPair(p('scroll-a.txt'), p('scroll-b.txt'), false);
+  await useWide();
+  await enterEdit();
+  await cmp.ev(`document.getElementById('scrollL').scrollTop = 900`);
+  await sleep(450);
+  await clickRow('l', 50);
+  await cmp.send('Input.insertText', { text: 'Q' });
+  await sleep(800);                          // 等防抖落库 + 重画把光标放回第 50 行
+  await cmp.ev(`document.getElementById('scrollL').scrollTop = 400`);
+  await sleep(500);
+  const gap = await cmp.ev(`(() => {
+    const sc = document.getElementById('scrollL');
+    const sr = sc.getBoundingClientRect();
+    const rows = document.querySelectorAll('#rowsL .cmp-row');
+    if (!rows.length) return { ok: false, rows: 0, top: sc.scrollTop };
+    const first = rows[0].getBoundingClientRect();
+    const last = rows[rows.length - 1].getBoundingClientRect();
+    return {
+      ok: true, rows: rows.length, top: sc.scrollTop,
+      topGap: Math.round(first.top - sr.top), bottomGap: Math.round(sr.bottom - last.bottom),
+    };
+  })()`);
+  ok('编辑态上滚后顶部没有漏渲染的空档（光标行仍在视口内）',
+    gap.ok && gap.rows > 20 && gap.topGap <= 2 && gap.bottomGap <= 2, JSON.stringify(gap));
+
 } finally {
   main.close();
   // 夹具留在 node_modules/.tmp/probe-cmp 下不复用删除：每轮 writeFileSync 直接覆盖。

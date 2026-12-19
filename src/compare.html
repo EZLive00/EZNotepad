@@ -66,7 +66,7 @@
 
     <label class="cmp-chk" title="比较时忽略行首行尾空白与连续空格" data-i18n-title="比较时忽略行首行尾空白与连续空格"><input type="checkbox" id="optWS" checked /><span data-i18n="忽略空白">忽略空白</span></label>
     <label class="cmp-chk" title="比较时忽略大小写" data-i18n-title="比较时忽略大小写"><input type="checkbox" id="optCase" /><span data-i18n="忽略大小写">忽略大小写</span></label>
-    <label class="cmp-chk" title="相同行收起来，只留差异和前后 3 行；编辑时自动展开" data-i18n-title="相同行收起来，只留差异和前后 3 行；编辑时自动展开"><input type="checkbox" id="optFold" checked /><span data-i18n="只看差异">只看差异</span></label>
+    <label class="cmp-chk" title="相同行收起来，只留差异和前后 3 行" data-i18n-title="相同行收起来，只留差异和前后 3 行"><input type="checkbox" id="optFold" checked /><span data-i18n="只看差异">只看差异</span></label>
     <!-- 行显示模式：和主窗口共用同一个偏好（settings.wrap），改哪儿都一样。
          放这一组是因为它和「忽略空白 / 只看差异」同属「怎么显示」，
          而不是「比什么」—— 它不影响差异结果。 -->
@@ -153,6 +153,14 @@
       <button class="cmp-find-x" id="findClose" title="关闭 (Esc)" data-i18n-title="关闭 (Esc)">
         <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9" /></svg>
       </button>
+    </div>
+
+    <!-- 空态：两侧完全一致 + 「只看差异」把正文全折没了时的说明。
+         只盖正文（不挡工具栏），指针事件只落在按钮上，其余穿透。 -->
+    <div class="cmp-empty" id="emptyState" hidden>
+      <div class="cmp-empty-t" data-i18n="两侧内容完全一致">两侧内容完全一致</div>
+      <div class="cmp-empty-sub" data-i18n="关闭「只看差异」可查看全部内容">关闭「只看差异」可查看全部内容</div>
+      <button type="button" class="cmp-btn primary" id="emptyShowAll" data-i18n="显示全部内容">显示全部内容</button>
     </div>
   </div>
 

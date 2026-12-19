@@ -118,6 +118,9 @@ let strippedHosts = [];
    与 paste 监听）。不这样绕就没有别的读法 —— 异步剪贴板 API 在 WebView2 里
    既不授权也不拒绝，Promise 永远挂着。 */
 let pendingPaste = null;
+/* 输入法正在组字（compositionstart 到 compositionend 之间）：这时不把输入
+   防抖落回模型、也不重建 DOM，否则正在拼的字连同编辑宿主一起被换掉 */
+let composing = false;
 
 function restoreEditables() {
   for (const h of strippedHosts) {
@@ -199,8 +202,8 @@ function setWrap(on) {
   layoutKey = '';
   rulerCache = null;
   markCache = null;
+  render(true);
   if (S.view.length) {
-    render(true);
     sc.scrollTop = clamp(rowTop(keep), 0, Math.max(0, totalHeight() - sc.clientHeight));
     syncFrom('l', sc.scrollTop, sc.scrollLeft);
     renderRows('l', true);
@@ -218,9 +221,17 @@ function applyTheme() {
 }
 
 /* ---------------- 模型 ---------------- */
+/* 折几行是算出来的（见 layout），所以这里必须和浏览器的排版宽一致：
+   全角算 2 个半角单元；制表符不是 1 列，而是跳到下一个 4 列制表位
+   （compare.css 的 .cmp-tx 里写着 tab-size: 4，两边要一起改）。 */
+const TAB_UNITS = 4;
+const WIDE_RE = /[\u1100-\u115F\u2E80-\uA4CF\uAC40-\uFFDC]/;
 const unitsOf = (s) => {
   let n = 0;
-  for (const ch of s) n += /[\u1100-\u115F\u2E80-\uA4CF\uAC40-\uFFDC]/.test(ch) ? 2 : 1;
+  for (const ch of s) {
+    if (ch === '\t') n += TAB_UNITS - (n % TAB_UNITS);
+    else n += WIDE_RE.test(ch) ? 2 : 1;
+  }
   return n;
 };
 
@@ -316,26 +327,45 @@ function recompute() {
  *  里剥出来，读的人反而要去猜。 */
 function buildView() {
   const total = S.rows.length;
-  /* 没有差异可比、或者用户关掉了开关：全部展开。
+  const all = () => {
+    const v = new Array(total);
+    for (let i = 0; i < total; i++) v[i] = i;
+    S.view = v;
+    layoutKey = '';
+  };
+  /* 用户关掉了开关：全部展开。
+     开着时一律只留「差异 + 前后几行」—— 包括一处差异都没有的情形：
+     两侧完全一致时视图就该是空的（render 会在正文中间给空态提示），而不是
+     因为「没有差异块」就把整篇相同行重新铺回来。
      编辑态也照样折叠 —— 「看一眼差异然后改」是主要用法，收起来才有用。
      想改相同行的人把开关关掉即可，那比拖着一屏相同行翻找要快。 */
-  if (!S.opt.collapse || !S.blocks.length) {
-    S.view = new Array(total);
-    for (let i = 0; i < total; i++) S.view[i] = i;
-    return;
-  }
+  if (!S.opt.collapse) { all(); return; }
+  /* 空白文本（「打开对比窗口直接贴两段」的起点），或者两边都只有一个空行
+     （打开两个空文件）：没有东西可折。视图留空的话窗口一打开就是两片空白，
+     光标没处落、粘贴也无处可粘 —— 保留那一条空行，编辑入口才在。 */
+  if (isBlankSide('l') && isBlankSide('r')) { all(); return; }
+  if (total <= 1 && (!S.rows[0]
+      || ((S.rows[0].l ? S.rows[0].l.text : '') === ''
+        && (S.rows[0].r ? S.rows[0].r.text : '') === ''))) { all(); return; }
   const keep = new Uint8Array(total);
   const ctx = S.foldCtx;
-  for (let i = 0; i < total; i++) {
-    if (S.rows[i].kind === 'same') continue;
+  const markAround = (i) => {
     const a = Math.max(0, i - ctx), b = Math.min(total - 1, i + ctx);
     for (let j = a; j <= b; j++) keep[j] = 1;
+  };
+  for (let i = 0; i < total; i++) {
+    if (S.rows[i].kind === 'same') continue;
+    markAround(i);
   }
-  if (S.edit && S.pin >= 0 && S.pin < total) keep[S.pin] = 1;
+  /* 光标钉住的行只在「确实还存在差异」时保留：两侧完全一致时视图就该是空的。
+     否则全选粘贴完、再把「只看差异」勾上，focusAt 留下的 pin 会让空文档里
+     孤零零挂着一行，看着像没收拾干净。 */
+  if (S.edit && S.blocks.length && S.pin >= 0 && S.pin < total) keep[S.pin] = 1;
   /* 查找跳到的那一行即使在「相同行」里也要露出来：否则按了「下一个」，
-     屏幕只滚到一片接缝，命中行本身还藏着 */
+     屏幕只滚到一片接缝，命中行本身还藏着。两侧完全一致时（没有任何差异行）
+     查找靠这一段把命中行和它的上下文露出来，不然视图是空的、跳过去什么也看不见 */
   const c = S.find.hits[S.find.cur];
-  if (S.find.on && c && c.mi >= 0 && c.mi < total) keep[c.mi] = 1;
+  if (S.find.on && c && c.mi >= 0 && c.mi < total) markAround(c.mi);
   const out = [];
   for (let i = 0; i < total; i++) if (keep[i]) out.push(i);
   S.view = out;
@@ -547,7 +577,19 @@ function renderRows(side, force = false) {
   const active = document.activeElement;
   if (S.edit && !force && active && cv.contains(active)) {
     const ai = vposOf(+active.dataset.i);
-    if (ai >= first && ai <= last) return;
+    if (ai >= first && ai <= last) {
+      /* 光标行还在屏幕上：不重建（一重建焦点和输入法就断了）。但视口滚到了
+         还没渲染的地方时要把缺的行补上 —— 以前这里直接 return，旧 DOM 盖不住
+         新视口，顶部就空出几行（「上面几行不显示，滚一下又有了」），而且
+         每滚一格都这样，直到光标行离开范围才重建。补行走 growRows：只往两端
+         追加，现有节点（含正在编辑的宿主）一个不动。 */
+      const [h0, h1] = S.range[side] || [0, -1];
+      if (h1 >= 0 && (first < h0 || last > h1)) {
+        growRows(side, first, last);
+        S.sig[side] = sig;
+      }
+      return;
+    }
   }
 
   S.sig[side] = sig;
@@ -603,17 +645,20 @@ function ensureAllRows(side) {
  *  全选会把两边文字连同界面元素一起框进去，复制出来左右交错。对比窗口的
  *  一趟复制只可能针对一侧，所以明确只选这一侧。 */
 function selectAllSide(side) {
-  if (!side || !S.view.length) return;
+  if (!side || !S.rows.length) return;
   /* 「只看差异」把相同行折起来了，那些行根本不在视图里 —— 此时「全选」只能
      选到露出来的那几十行，复制出去是一份悄悄缺行的文档。全选就是全文：
-     先把折叠关掉（复选框跟着变，用户看得见），再选。 */
-  if (S.opt.collapse && S.blocks.length) {
+     先把折叠关掉（复选框跟着变，用户看得见），再选。
+     注意这里不能加「有差异块」或「视图非空」的条件：两侧完全一致时视图是空的
+     （空态提示），但全选仍然要能把整篇内容选出来、接上粘贴。 */
+  if (S.opt.collapse) {
     S.opt.collapse = false;
     $('optFold').checked = false;
     buildView();
     S.ver++;
     render(true);
   }
+  if (!S.view.length) return;
   ensureAllRows(side);
   const hosts = el(side, 'rows').querySelectorAll('.cmp-tx');
   if (!hosts.length) return;
@@ -622,6 +667,9 @@ function selectAllSide(side) {
   const r = document.createRange();
   r.setStart(a, 0);
   r.setEnd(b, b.childNodes.length);
+  /* 空白一侧只有一行空宿主：range 是折起的，什么也没选中。这时候不能摘
+     contenteditable —— 摘了以后 Ctrl+V 没有编辑宿主可落，整全选粘贴就静默失效 */
+  if (r.collapsed) return;
   /* 每一行都是独立的 contenteditable。只要浏览器还认着某个「正在编辑的宿主」，
      跨行选区就会被掐回那一行（实测：设 201 行，读回来只剩焦点那一行的 17 个字）。
      全选期间先把 contenteditable 摘掉，Blink 不再拿某一行当 editing host；
@@ -924,6 +972,10 @@ function render(force = false) {
   const viewH = el('l', 'scroll').clientHeight || 0;
   $('ruler').style.height = Math.max(1, Math.min(viewH || h, h || 1)) + 'px';
   rulerCache = null;               // 高度/行数都可能刚变过，几何缓存作废
+  /* 「只看差异」把整篇都折没了（两侧完全一致）：正文区是空的，得明说一句，
+     否则看着像窗口坏了。提示框只盖在正文上，按钮可点（关掉折叠看全部）。 */
+  const emptyEl = $('emptyState');
+  if (emptyEl) emptyEl.hidden = !(S.view.length === 0 && S.rows.length > 0);
   updateStats();
   updateMeta();
   syncGutter();
@@ -954,9 +1006,15 @@ function updateStats() {
     const raw = diffStats(buildSideBySide(S.sides.l.lines, S.sides.r.lines, {}).rows);
     hidden = raw.add + raw.del + raw.chg;
   }
-  $('stat').textContent = same
+  const verdict = same
     ? (hidden ? tt('忽略空白/大小写后一致，逐字并不相同') : tt('两侧内容完全一致'))
     : tt('修改 {chg} 行，仅左 {del} 行，仅右 {add} 行，差异 {n} 处', { chg: st.chg, del: st.del, add: st.add, n: S.blocks.length });
+  $('stat').textContent = verdict;
+  /* 空态盖在正文上时，标题必须和状态栏说同一句话：勾了忽略空白/大小写而
+     逐字仍有差别时，空态里写「两侧内容完全一致」就是在报告一个比事实更
+     强的结论（口径只到「按当前口径一致」，见状态栏那一处同样的判断） */
+  const emptyT = document.querySelector('#emptyState .cmp-empty-t');
+  if (emptyT) emptyT.textContent = same && hidden ? verdict : tt('两侧内容完全一致');
   $('curInfo').textContent = S.blocks.length ? tt('第 {i} / {n} 处', { i: S.cur + 1, n: S.blocks.length }) : '';
   $('prev').disabled = !S.blocks.length;
   $('next').disabled = !S.blocks.length;
@@ -2076,26 +2134,41 @@ function onInput(e) {
     at: baseLine - 1,
     n: cell ? Math.max(1, +host.dataset.n || 1) : 0,
     fill: !cell,
+    line: targetLine,
+    col: targetCol,
   };
   S.sides[side].dirty = true;
   updateDots();
   $('save').disabled = false;
 
+  /* 输入法组字中：先只更新 pending，不排防抖、不重建 DOM。
+     组字（尤其是拼到一半停几百毫秒）时若触发 applyEdit → render(true)，
+     整个宿主节点会被 innerHTML 换掉，输入法组合就断了。等 compositionend
+     之后由 commitPending 统一落盘（见 bind 里的 composition 监听）。 */
+  if (composing || e.isComposing) return;
+
   /* 粘贴一整段（含换行）不排队等防抖：300ms 是给逐字打字用的，而多行粘贴会
      改变行数 —— 拖到 blur 再拆，这期间行号、差异标记、行映射都和屏幕上对不上，
      点别的行还会点到旧索引上。 */
   if (text.includes('\n')) {
-    clearTimeout(onInput.timer);
-    flush();
-    applyEdit(side, targetLine, targetCol);
+    commitPending();
     return;
   }
 
   clearTimeout(onInput.timer);
-  onInput.timer = setTimeout(() => {
-    flush();
-    applyEdit(side, targetLine, targetCol);
-  }, 300);
+  onInput.timer = setTimeout(commitPending, 300);
+}
+
+/** 把防抖/组字里排着的那一行并回模型，再重算重画并把光标放回去。
+ *  行列在 onInput 那一刻就记在 S.pending 上了 —— 等到这里 DOM 可能已经
+ *  被输入法改过，重读光标会偏。 */
+function commitPending() {
+  const p = S.pending;
+  if (!p) return;
+  const side = p.side, line = p.line, col = p.col;
+  clearTimeout(onInput.timer);
+  if (!flush()) return;
+  applyEdit(side, line, col);
 }
 
 function insertText(side, lineIdx, col, text) {
@@ -2104,6 +2177,46 @@ function insertText(side, lineIdx, col, text) {
   const cur = st.lines[lineIdx] || '';
   st.lines[lineIdx] = cur.slice(0, col) + text + cur.slice(col);
   applyEdit(side, lineIdx + 1, col + text.length);
+}
+
+/** Shift+Tab：把这一行行首的缩进退掉一级（4 个空格；制表符算一级） */
+function unindent(side, lineIdx, col) {
+  const st = S.sides[side];
+  const cur = st.lines[lineIdx] || '';
+  let cut = 0;
+  if (cur.startsWith('\t')) cut = 1;
+  else while (cut < 4 && cur[cut] === ' ') cut++;
+  if (!cut) return;
+  recordUndo(side);
+  st.lines[lineIdx] = cur.slice(cut);
+  applyEdit(side, lineIdx + 1, Math.max(0, col - cut));
+}
+
+/** 右键菜单「粘贴」落点：剪贴板文本替换光标/单行选区处，或多行插在光标处。
+ *  跨行选区仍走 replaceSpan（按字符偏移）。 */
+function pasteAtCaret(side, p, text) {
+  const st = S.sides[side];
+  const parts = text.split('\n');
+  if (p.fill) {
+    if (!text) return;
+    recordUndo(side);
+    const at = Math.min(Math.max(0, p.line - 1), st.lines.length);
+    st.lines.splice(at, 0, ...parts);
+    st.dirty = true;
+    applyEdit(side, p.line - 1 + parts.length, parts[parts.length - 1].length);
+    return;
+  }
+  const lineIdx = Math.min(Math.max(0, p.line - 1), st.lines.length - 1);
+  const cur = st.lines[lineIdx] || '';
+  const col = Math.min(Math.max(0, p.col), cur.length);
+  const before = cur.slice(0, col);
+  const after = cur.slice(col);
+  recordUndo(side);
+  st.lines.splice(lineIdx, 1, ...(before + text + after).split('\n'));
+  st.dirty = true;
+  const endLine = lineIdx + parts.length;                    // 1 基
+  const endCol = (parts.length === 1 ? before.length : 0) + parts[parts.length - 1].length;
+  applyEdit(side, endLine, endCol);
 }
 
 function splitLine(side, lineIdx, col) {
@@ -2380,6 +2493,9 @@ function syncGutter() {
 
 function onKey(e) {
   if (!S.edit) return;
+  /* 输入法组字期间的按键属于输入法（回车确认、方向键选词、数字键选候选），
+     不能当结构键用 —— 否则组字中按回车就拆行、方向键跳行 */
+  if (e.isComposing || e.keyCode === 229) return;
   const host = e.target.closest && e.target.closest('.cmp-tx');
   if (!host) return;
   const mod = e.ctrlKey || e.metaKey;
@@ -2395,7 +2511,9 @@ function onKey(e) {
     const p = caretPos();
     if (p && p.fill) return;        // 占位行还没有这一行，缩进无从谈起
     flush();
-    if (p) insertText(side, p.line - 1, p.col, '    ');
+    if (!p) return;
+    if (e.shiftKey) unindent(side, p.line - 1, p.col);
+    else insertText(side, p.line - 1, p.col, '    ');
     return;
   }
 
@@ -2644,6 +2762,17 @@ function bind() {
     S.ver++;
     render(true);
   };
+  /* 空态提示里的「显示全部内容」：关掉「只看差异」并把光标放回左侧第一行 */
+  const emptyShowAll = $('emptyShowAll');
+  if (emptyShowAll) emptyShowAll.onclick = () => {
+    if (!S.opt.collapse) return;
+    S.opt.collapse = false;
+    $('optFold').checked = false;
+    S.ver++;
+    buildView();
+    render(true);
+    if (S.edit) focusAt('l', 1, 0);
+  };
 
   $('prev').onclick = () => gotoBlock(S.cur - 1);
   $('next').onclick = () => gotoBlock(S.cur + 1);
@@ -2663,18 +2792,51 @@ function bind() {
   for (const side of ['l', 'r']) {
     el(side, 'scroll').addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      const hasSel = !!String(window.getSelection() || '');
-      const clip = (cmd) => { try { document.execCommand(cmd); } catch {} };
+      const sel = String(window.getSelection() || '');
+      const copySel = () => { try { document.execCommand('copy'); } catch {} };
+      const cutSel = () => {
+        const span = selectionSpan();
+        if (span && span.side && !span.same) {
+          let ok = false;
+          try { ok = document.execCommand('copy'); } catch {}
+          if (!ok) return;
+          replaceSpan(span, '');
+          return;
+        }
+        try { document.execCommand('cut'); } catch {}
+      };
+      /* 右键「粘贴」不走 execCommand('paste')：Chromium / WebView2 里没有
+         扩展权限时它基本是空操作（点了没反应）。在用户手势里试一次异步剪贴板
+         读取，带超时兜底；读不到就明说按 Ctrl+V，而不是静默失败。 */
+      const pasteSel = async () => {
+        if (!S.edit) return;
+        let text = null;
+        try {
+          text = await Promise.race([
+            navigator.clipboard.readText(),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 900)),
+          ]);
+        } catch { text = null; }
+        if (text == null) { toast(tt('请按 Ctrl+V 粘贴')); return; }
+        if (!S.edit) return;
+        text = String(text).replace(/\r\n/g, '\n');
+        const span = selectionSpan();
+        if (span && span.side) { flush(); replaceSpan(span, text); return; }
+        const p = caretPos();
+        if (!p || !p.side) return;
+        flush();
+        pasteAtCaret(p.side, p, text);
+      };
       const items = S.edit
         ? [
-            { label: tt('剪切'), shortcut: 'Ctrl+X', disabled: !hasSel, action: () => clip('cut') },
-            { label: tt('复制'), shortcut: 'Ctrl+C', disabled: !hasSel, action: () => clip('copy') },
-            { label: tt('粘贴'), shortcut: 'Ctrl+V', action: () => clip('paste') },
+            { label: tt('剪切'), shortcut: 'Ctrl+X', disabled: !sel, action: cutSel },
+            { label: tt('复制'), shortcut: 'Ctrl+C', disabled: !sel, action: copySel },
+            { label: tt('粘贴'), shortcut: 'Ctrl+V', action: () => { void pasteSel(); } },
             { label: tt('全选'), shortcut: 'Ctrl+A', action: () => selectAllSide(side) },
             { sep: true },
           ]
         : [
-            { label: tt('复制'), shortcut: 'Ctrl+C', disabled: !hasSel, action: () => clip('copy') },
+            { label: tt('复制'), shortcut: 'Ctrl+C', disabled: !sel, action: copySel },
             { label: tt('全选'), shortcut: 'Ctrl+A', action: () => selectAllSide(side) },
             { sep: true },
           ];
@@ -2738,11 +2900,19 @@ function bind() {
     const cv = el(side, 'canvas');
     cv.addEventListener('input', onInput);
     cv.addEventListener('keydown', onKey);
+    /* 输入法组字：组字期间 onInput 只记 pending、不落盘不重建（见 onInput）。
+       提交后一般会再补一个 input；没有补的输入法由下一帧兜底落盘。 */
+    cv.addEventListener('compositionstart', () => { composing = true; });
+    cv.addEventListener('compositionend', () => {
+      composing = false;
+      setTimeout(() => { if (!composing && S.pending) commitPending(); }, 0);
+    });
     /* 别让浏览器把「按住正文往下拖」当成拖放：文本一旦被选中，Blink 会起一个
        OS 级拖动会话，之后的 mousemove 全被它吞掉（实测：拖选接管之后指针再也
        收不到移动，选区就停在按下的那一行），松手还可能把文字挪到另一行。 */
     cv.addEventListener('dragstart', (e) => e.preventDefault());
     cv.addEventListener('blur', () => {
+      composing = false;
       if (!S.pending) return;
       /* 只把内容并回模型，**不重画**。
          这行代码以前是 flush() 之后紧跟 render(true)：blur 发生在浏览器「即将把
@@ -2759,6 +2929,10 @@ function bind() {
        行号列不是可编辑单元，点它以前什么都不会发生；写上字之后的空白同理。
        规矩跟代码编辑器一致：点行号 = 行首，点行尾/下方空白 = 那一行的末尾。 */
     cv.addEventListener('mousedown', (e) => {
+      /* 右键是 contextmenu 的事：别在这里恢复 contenteditable / 建拖拽 ——
+         跨行选区一旦恢复可写会被 Blink 掐回一行，右键菜单里的「复制 / 剪切」
+         就对着一个已经没了的选区。 */
+      if (e.button !== 0) return;
       /* 锚点要在恢复可写**之前**取：restoreEditables 一恢复 contenteditable，
          跨行选区立刻被掐回一行，Shift+点击就无从接着扩了。 */
       const anchor = e.shiftKey ? currentAnchor() : null;
@@ -2876,6 +3050,9 @@ function bind() {
        被当成正文快捷键，窗口跟着乱跳。 */
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    /* 输入法组字期间的按键归输入法：这里全是全局快捷键（Ctrl+A 会切掉折叠、
+       Alt+← 会推差异块），组字中按到不该触发它们 */
+    if (e.isComposing) return;
     /* 撤销/重做放在 document 上，比「挂在两个画布上」宽一层：
        点过排序、编辑开关之后焦点就在按钮上，挂在画布上的监听收不到，
        用户看到的现象就是「Ctrl+Z 没反应」。*/
