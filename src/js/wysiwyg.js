@@ -318,6 +318,20 @@ export function mkLi(kind, text = '', indent = 0, checked = false, start = 1) {
   return b;
 }
 
+/**
+ * 列表项的子内容块（Typora 式）：挂在某个列表项下面、不带标记的正文段落。
+ * `indent` = 所属列表项的层级（0 起，与那个 li 的 data-indent 相同）；
+ * 序列化时缩进到那个 li 的正文列（见 blocksToMarkdown），预览里渲染成
+ * 该 <li> 里的 <p>。它不打断有序列表的计数（见 renumber）。
+ */
+export function mkLc(text = '', indent = 0) {
+  const b = blockEl('lc', 'w-lc');
+  b.dataset.indent = String(indent);
+  b.style.setProperty('--li-indent', String(indent));
+  b.appendChild(mkText(text));
+  return b;
+}
+
 /** 提示块标题行：非可编辑，和 .w-codebar / .w-hash 同一套路 —— 视觉层不进 .w-text */
 function mkCalloutHead(callout, title = '') {
   const def = CALLOUT_TYPES[callout];
@@ -546,7 +560,9 @@ export function splitParseChunks(md, target = 512 * 1024) {
   let lastBlank = -1;      // 段内最近一个空行的下标
   let blankRun = 0;
   let prevQuote = false;   // 上一非空行是否引用行
-  const isListLine = (l) => RE_TASK.test(l) || RE_UL.test(l) || RE_OL.test(l);
+  const isListLine = (l) => RE_TASK.test(l) || RE_UL.test(l) || RE_OL.test(l)
+    /* 缩进的续行（列表项子内容段落）也算列表的一部分，别在它前面切开 */
+    || /^\s+\S/.test(l);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (fence) {
@@ -584,6 +600,12 @@ export function parseMarkdown(md) {
   const lines = String(md).replace(/\r\n?/g, '\n').split('\n');
   const frag = document.createDocumentFragment();
   const levelOf = makeLevelTracker();
+  /* 进行中的列表项正文列：contentCols[lvl] = 那一层列表项正文开始的列。
+     子内容段落（lc）靠它认归属；遇到任何非 li/lc 的块就整组清掉。
+     空行不清 —— 空行隔开的缩进段落仍属于同一个列表项（松散列表）。 */
+  const contentCols = [];
+  const resetList = () => { levelOf.reset(); contentCols.length = 0; };
+  const setLiCol = (lvl, col) => { contentCols[lvl] = col; contentCols.length = lvl + 1; };
   let i = 0;
 
   while (i < lines.length) {
@@ -598,7 +620,7 @@ export function parseMarkdown(md) {
       i++;
       while (i < lines.length && !(new RegExp(`^\\s*${marker}{3,}\\s*$`)).test(lines[i])) body.push(lines[i++]);
       i++;
-      levelOf.reset();
+      resetList();
       frag.appendChild(mkCode(body.join('\n'), lang));
       continue;
     }
@@ -606,7 +628,7 @@ export function parseMarkdown(md) {
     // 块级公式 $$ … $$：吃成**一个块**。拆成三个普通段落的话，
     // 在富文本里过一遍再存盘，$$ 和公式之间就会多出空行。
     if (/^\s*\$\$/.test(line)) {
-      levelOf.reset();
+      resetList();
       const rest = line.replace(/^\s*\$\$/, '');
       const same = rest.match(/^([\s\S]*?)\$\$\s*$/);
       if (same) {
@@ -631,7 +653,8 @@ export function parseMarkdown(md) {
     // 在那一行按退格又会并进上面的标题（光标留在标题里，越删越乱）。
     // 现在只有「连着的第二个及以后」的空行才合成一个空段落——那是用户真按了两次回车。
     if (/^\s*$/.test(line)) {
-      levelOf.reset();
+      /* 空行只跳过，不立刻清列表上下文：下一行如果是缩进的续段或子项，
+         仍属于这个列表（松散列表）；真遇到别的块时那个分支自己 resetList() */
       let n = 0;
       while (i < lines.length && /^\s*$/.test(lines[i])) { n++; i++; }
       for (let k = 1; k < n && frag.childNodes.length; k++) frag.appendChild(mkPara(''));
@@ -640,7 +663,7 @@ export function parseMarkdown(md) {
 
     // 分割线
     if (RE_HR.test(line)) {
-      levelOf.reset();
+      resetList();
       frag.appendChild(mkHr());
       i++;
       continue;
@@ -649,7 +672,7 @@ export function parseMarkdown(md) {
     // 标题
     const h = line.match(RE_HEADING);
     if (h) {
-      levelOf.reset();
+      resetList();
       /* 块尾 `{.center}` 先摘掉再建块：它是块的属性，不是标题文字的一部分
          （留着的话大纲、锚点、目录里都会带着这串东西） */
       const ba = splitBlockAlign(h[2]);
@@ -672,7 +695,7 @@ export function parseMarkdown(md) {
         rows.push(splitRow(lines[j]));
         j++;
       }
-      levelOf.reset();
+      resetList();
       frag.appendChild(mkTableFromData(head, aligns, rows));
       i = j;
       continue;
@@ -691,7 +714,7 @@ export function parseMarkdown(md) {
         coTitle = cm[2].trim();
         rest = '';
       }
-      levelOf.reset();
+      resetList();
       const qb = mkQuote(rest, Math.max(0, level), callout, coTitle);
       // 空行断组：上一块是引用、但紧邻的上一行不是引用行 → 这是新的独立引用，
       // 打 bqStart。没有它，两条独立引用在 DOM 里和一条引用的续行无法区分，
@@ -707,7 +730,10 @@ export function parseMarkdown(md) {
     // 任务列表
     const task = line.match(RE_TASK);
     if (task) {
-      frag.appendChild(mkLi('task', task[3], levelOf(leadingCols(task[1])), task[2].toLowerCase() === 'x'));
+      const col = leadingCols(task[1]);
+      const lvl = levelOf(col);
+      setLiCol(lvl, col + (task[0].length - task[1].length - task[3].length));
+      frag.appendChild(mkLi('task', task[3], lvl, task[2].toLowerCase() === 'x'));
       i++;
       continue;
     }
@@ -715,7 +741,10 @@ export function parseMarkdown(md) {
     // 无序列表
     const ul = line.match(RE_UL);
     if (ul) {
-      frag.appendChild(mkLi('ul', ul[2], levelOf(leadingCols(ul[1]))));
+      const col = leadingCols(ul[1]);
+      const lvl = levelOf(col);
+      setLiCol(lvl, col + (ul[0].length - ul[1].length - ul[2].length));
+      frag.appendChild(mkLi('ul', ul[2], lvl));
       i++;
       continue;
     }
@@ -723,10 +752,14 @@ export function parseMarkdown(md) {
     // 有序列表
     const ol = line.match(RE_OL);
     if (ol) {
-      const lvl = levelOf(leadingCols(ol[1]));
+      const col = leadingCols(ol[1]);
+      const lvl = levelOf(col);
+      setLiCol(lvl, col + (ol[0].length - ol[1].length - ol[3].length));
       /* 起点只认序列首项：md 里 `3.` 开头要能从 3 开始，而第 2、3 项写着的
          2、3 只是行号。把它们都记成起点，搬一次块就整组错号（见 mkLi 注释） */
-      const prevEl = frag.lastElementChild;
+      let prevEl = frag.lastElementChild;
+      /* 隔着子内容块（lc）的下一项仍是同一序列的续项，不是新起点 */
+      while (prevEl && prevEl.dataset && prevEl.dataset.type === 'lc') prevEl = prevEl.previousElementSibling;
       const seqHead = !(prevEl && prevEl.dataset && prevEl.dataset.type === 'li'
         && prevEl.dataset.list === 'ol' && (+prevEl.dataset.indent || 0) === lvl);
       frag.appendChild(mkLi('ol', ol[3], lvl, false,
@@ -735,8 +768,20 @@ export function parseMarkdown(md) {
       continue;
     }
 
-    // 普通段落
-    levelOf.reset();
+    // 普通段落（先看是不是列表项的子内容段落：缩进到进行中某一项的正文列）
+    if (contentCols.length) {
+      const col = leadingCols(line.match(/^\s*/)[0]);
+      let owner = -1;
+      for (let k = contentCols.length - 1; k >= 0; k--) {
+        if (contentCols[k] != null && col >= contentCols[k]) { owner = k; break; }
+      }
+      if (owner >= 0) {
+        frag.appendChild(mkLc(line.trim(), owner));
+        i++;
+        continue;
+      }
+    }
+    resetList();
     const baP = splitBlockAlign(line.replace(/\s+$/, ''));
     frag.appendChild(mkPara(baP.text, baP.align));
     i++;
@@ -852,6 +897,10 @@ function rawBlock(el) {
   }
   if (type === 'li') {
     // 标记与缩进列宽依赖前文（cols），组装时再拼
+    return { type, text };
+  }
+  if (type === 'lc') {
+    // 子内容段落：缩进同样依赖前文（所属 li 的正文列），组装时再拼
     return { type, text };
   }
   if (type === 'bq') {
@@ -972,6 +1021,16 @@ export function blocksToMarkdown(root, cache = null) {
           : '- ';
       chunks.push({ type, lines: [' '.repeat(base) + marker + c.text] });
       cols[lvl] = base + marker.length;
+    } else if (type === 'lc') {
+      /* 列表项的子内容段落：缩进到所属列表项的正文列（cols[lvl]）。
+         与前后块之间按普通段落补空行（tight 只认 li-li / bq 续行）——
+          空行隔开的才是独立段落，否则外部渲染器会把它并进上一项的同一段 */
+      const lvl = Math.min(+el.dataset.indent || 0, MAX_INDENT);
+      const base = cols[lvl] ?? ((lvl + 1) * 2);
+      /* 空子内容块写空行（和空段落一致），别留一行缩进空格 */
+      const text = c.text && c.text.trim() !== '' ? ' '.repeat(base) + c.text : '';
+      chunks.push({ type, lines: [text] });
+      cols.length = Math.min(cols.length, lvl + 1);
     } else {
       chunks.push(c);
       cols.length = 0;
@@ -983,7 +1042,7 @@ export function blocksToMarkdown(root, cache = null) {
   // 例外：引用后面跟的是**提示块**时必须断开 —— 不然两个 [!xx] 标记会进同一段
   // 引用，预览里第二个标记变成普通文字，往返一次就丢了类型；
   // 带 bqStart 的引用是空行断出来的独立条目，也要断开
-  const tight = (a, c) => (a === 'li' && c.type === 'li')
+  const tight = (a, c) => ((a === 'li' || a === 'lc') && (c.type === 'li' || c.type === 'lc'))
     || (a === 'bq' && c.type === 'bq' && !c.co && !c.bqStart);
   const lines = [];
   let prev = null;
@@ -1021,7 +1080,9 @@ function estimateH(r) {
   if (r.type === 'table') return 34 * (nl + 1);
   if (r.type === 'hr') return 30;
   if (r.type === 'math') return 24 * (nl + 1) + 16;
-  const len = r.type === 'li' ? ((r.li && r.li.text) || '').length : (r.md ? r.md.length : 0);
+  const len = r.type === 'li' ? ((r.li && r.li.text) || '').length
+    : r.type === 'lc' ? ((r.lc && r.lc.text) || '').length
+      : (r.md ? r.md.length : 0);
   const wraps = Math.max(1, Math.ceil(len / 44));
   return wraps * 26 + 12;
 }
@@ -1046,6 +1107,9 @@ function parseRecords(md) {
   const lines = src.split('\n');
   const recs = [];
   const levelOf = makeLevelTracker();
+  /* 进行中的列表项正文列（与 parseMarkdown / blocksToMarkdown 同一口径） */
+  const contentCols = [];
+  const setLiCol = (lvl, col) => { contentCols[lvl] = col; contentCols.length = lvl + 1; };
   let i = 0;
   let gap = 0;                      // 距上一块的空行数
 
@@ -1054,7 +1118,7 @@ function parseRecords(md) {
     gap = 0;
     rec.line = lineNo;
     rec.nl = 0;
-    if (rec.type !== 'li') levelOf.reset();
+    if (rec.type !== 'li' && rec.type !== 'lc') { levelOf.reset(); contentCols.length = 0; }
     recs.push(rec);
   };
 
@@ -1161,34 +1225,60 @@ function parseRecords(md) {
     if (c === 45 || c === 42 || c === 43 || (c >= 48 && c <= 57)) {
       const task = raw.match(RE_TASK);
       if (task) {
+        const col = leadingCols(task[1]);
+        const indent = levelOf(col);
+        setLiCol(indent, col + (task[0].length - task[1].length - task[3].length));
         push({
           type: 'li', md: raw.replace(/\s+$/, ''),
-          li: { kind: 'task', indent: levelOf(leadingCols(task[1])), checked: task[2].toLowerCase() === 'x', text: task[3], num: 1 },
+          li: { kind: 'task', indent, checked: task[2].toLowerCase() === 'x', text: task[3], num: 1 },
         }, lineNo);
         i++;
         continue;
       }
       const ul = raw.match(RE_UL);
       if (ul) {
+        const col = leadingCols(ul[1]);
+        const indent = levelOf(col);
+        setLiCol(indent, col + (ul[0].length - ul[1].length - ul[2].length));
         push({
           type: 'li', md: raw.replace(/\s+$/, ''),
-          li: { kind: 'ul', indent: levelOf(leadingCols(ul[1])), text: ul[2], num: 1 },
+          li: { kind: 'ul', indent, text: ul[2], num: 1 },
         }, lineNo);
         i++;
         continue;
       }
       const ol = raw.match(RE_OL);
       if (ol) {
-        const indent = levelOf(leadingCols(ol[1]));
+        const col = leadingCols(ol[1]);
+        const indent = levelOf(col);
+        setLiCol(indent, col + (ol[0].length - ol[1].length - ol[3].length));
         const num = parseInt(ol[2], 10) || 1;
         /* 起点只认序列首项（见 mkLi 的注释）：续项的 num 只是行号，
            记成 start 会让「搬块 / 删首项」之后整组从 2 开始 */
-        const pv = recs[recs.length - 1];
+        let pi = recs.length - 1;
+        while (pi >= 0 && recs[pi].type === 'lc') pi--;
+        const pv = pi >= 0 ? recs[pi] : null;
         const seqHead = !(pv && pv.type === 'li' && pv.li && pv.li.kind === 'ol'
           && (pv.li.indent || 0) === indent);
         const li = { kind: 'ol', indent, text: ol[3], num };
         if (seqHead && num !== 1) li.start = num;
         push({ type: 'li', md: raw.replace(/\s+$/, ''), li }, lineNo);
+        i++;
+        continue;
+      }
+    }
+
+    /* 列表项的子内容段落：缩进到进行中某一项的正文列（与 parseMarkdown 同规则）。
+       空行不会清掉 contentCols，所以松散列表里空行之后的缩进段落也认 */
+    if (contentCols.length) {
+      const col = leadingCols(raw.slice(0, k));
+      let owner = -1;
+      for (let lv = contentCols.length - 1; lv >= 0; lv--) {
+        if (contentCols[lv] != null && col >= contentCols[lv]) { owner = lv; break; }
+      }
+      if (owner >= 0) {
+        const text = raw.slice(k).replace(/\s+$/, '');
+        push({ type: 'lc', md: raw.replace(/\s+$/, ''), lc: { indent: owner, text } }, lineNo);
         i++;
         continue;
       }
@@ -1227,6 +1317,13 @@ function recordsToMd(recs) {
           : '- ';
       out.push(' '.repeat(base) + marker + r.li.text);
       cols[lvl] = base + marker.length;
+    } else if (r.type === 'lc' && r.lc) {
+      /* 列表项子内容段落：缩进到所属列表项的正文列 */
+      const lvl = Math.min(r.lc.indent || 0, MAX_INDENT);
+      const base = cols[lvl] ?? ((lvl + 1) * 2);
+      const text = r.lc.text || '';
+      out.push(text.trim() ? ' '.repeat(base) + text : '');
+      cols.length = Math.min(cols.length, lvl + 1);
     } else {
       out.push(r.md || '');
       cols.length = 0;
@@ -1247,18 +1344,24 @@ function serializeRecs(recs, trail) {
 const sameLi = (a, b) => a === b || (!!a && !!b && a.kind === b.kind
   && a.indent === b.indent && a.num === b.num && a.start === b.start
   && a.checked === b.checked && a.text === b.text);
+const sameLc = (a, b) => a === b || (!!a && !!b && a.indent === b.indent && a.text === b.text);
 /** 两条记录的逻辑内容是否相同（高度缓存 h、DOM 引用不参与） */
 const sameRec = (a, b) => a.md === b.md && a.type === b.type && a.nl === b.nl
   && a.gap === b.gap && a.callout === b.callout
-  && a.bqStart === b.bqStart && a.coFollow === b.coFollow && sameLi(a.li, b.li);
+  && a.bqStart === b.bqStart && a.coFollow === b.coFollow && sameLi(a.li, b.li)
+  && sameLc(a.lc, b.lc);
 
-const gapBetween = (a, b) => ((a.type === 'li' && b.type === 'li')
+const gapBetween = (a, b) => (((a.type === 'li' || a.type === 'lc') && (b.type === 'li' || b.type === 'lc'))
   || (a.type === 'bq' && b.type === 'bq' && !b.callout && !b.bqStart)) ? 0 : 1;
 
 /** 列表项的 md 切片（物化时喂给 parseMarkdown；缩进按层级写足） */
 const liMd = (li) => ' '.repeat(Math.max(0, Math.min(li.indent || 0, MAX_INDENT)) * 2)
   + (li.kind === 'ol' ? `${li.num || 1}. ` : li.kind === 'task' ? `- [${li.checked ? 'x' : ' '}] ` : '- ')
   + (li.text || '');
+
+/** 子内容段落的 md 切片（只用于记录的 md 缓存；物化直接走 mkLc） */
+const lcMd = (lc) => ' '.repeat(Math.max(0, Math.min(lc.indent || 0, MAX_INDENT)) * 2 + 2)
+  + (lc.text || '');
 
 /* ============================================================
  * DOM / 光标工具
@@ -1490,7 +1593,7 @@ export class WysiwygEditor {
        收不到 Delete / Backspace。块选中态的按键在 document 捕获层接管，
        处理完就截断，免得 root 的 handleKey 再跑一遍。 */
     document.addEventListener('keydown', (e) => {
-      if (e.isComposing || this.loading) return;
+      if (e.isComposing || e.keyCode === 229 || this.loading) return;
       if (!this.blockSel || !this.blockSel.isConnected) return;
       if (this.handleBlockSelKey(e)) e.stopPropagation();
     }, true);
@@ -1864,8 +1967,12 @@ export class WysiwygEditor {
   _materialize(rec) {
     let el = null;
     try {
-      const src = rec.type === 'li' && rec.li ? liMd(rec.li) : (rec.md || '');
-      el = parseMarkdown(src).firstElementChild;
+      if (rec.type === 'lc' && rec.lc) {
+        el = mkLc(rec.lc.text || '', Math.min(rec.lc.indent || 0, MAX_INDENT));
+      } else {
+        const src = rec.type === 'li' && rec.li ? liMd(rec.li) : (rec.md || '');
+        el = parseMarkdown(src).firstElementChild;
+      }
     } catch {
       el = null;
     }
@@ -1874,6 +1981,10 @@ export class WysiwygEditor {
       el.dataset.indent = String(Math.min(rec.li.indent || 0, MAX_INDENT));
       el.style.setProperty('--li-indent', el.dataset.indent);
       if (rec.li.kind === 'ol') el.dataset.num = String(rec.li.num || 1);
+    }
+    if (rec.type === 'lc' && rec.lc) {
+      el.dataset.indent = String(Math.min(rec.lc.indent || 0, MAX_INDENT));
+      el.style.setProperty('--li-indent', el.dataset.indent);
     }
     if (el.dataset.type === 'bq') {
       if (rec.bqStart) el.dataset.bqStart = '1'; else delete el.dataset.bqStart;
@@ -2108,7 +2219,13 @@ export class WysiwygEditor {
           checked: el.dataset.checked === '1',
           text: inlineToMd(textEl(el)),
         };
-        next = { ...r, md: liMd(li), type: 'li', nl: 0, li, callout: '', bqStart: 0, coFollow: '' };
+        next = { ...r, md: liMd(li), type: 'li', nl: 0, li, lc: null, callout: '', bqStart: 0, coFollow: '' };
+      } else if (type === 'lc') {
+        const lc = {
+          indent: Math.min(+(el.dataset.indent || 0), MAX_INDENT),
+          text: inlineToMd(textEl(el)),
+        };
+        next = { ...r, md: lcMd(lc), type: 'lc', nl: 0, li: null, lc, callout: '', bqStart: 0, coFollow: '' };
       } else {
         const rb = rawBlock(el);
         next = {
@@ -2117,6 +2234,7 @@ export class WysiwygEditor {
           nl: rb.lines.length - 1,
           type,
           li: null,
+          lc: null,
           callout: el.dataset.callout || '',
           bqStart: el.dataset.bqStart ? 1 : 0,
           coFollow: el.dataset.coFollow || '',
@@ -2166,7 +2284,7 @@ export class WysiwygEditor {
         if (counters[ind] == null) counters[ind] = r.li.start || 1;
         else counters[ind] += 1;
         r.li.num = counters[ind];
-      } else if (r.type !== 'li') {
+      } else if (r.type !== 'li' && r.type !== 'lc') {
         counters.length = 0;
       }
       if (r.type === 'bq') {
@@ -2908,7 +3026,14 @@ export class WysiwygEditor {
     return offsetIn(host) >= end;
   }
 
-  isEmptyBlock(block) { return isEmptyText(textEl(block)); }
+  /** 列表项 / 引用 / 段落里的「空」：连一个可见字符都没有，**且没有图片**。
+      含图片的块不是空块（回车续项、退格删块、顶替空段都必须当它有内容）—— 旧判据
+      只看正文文字，子列表项里贴一张图后按回车会被当成空项而 `setIndent(ind-1)`，
+      整项莫名升成父级。 */
+  isEmptyBlock(block) {
+    const t = textEl(block);
+    return isEmptyText(t) && !t.querySelector('img');
+  }
 
   /* ---------------- 输入主流程 ---------------- */
 
@@ -3198,6 +3323,18 @@ export class WysiwygEditor {
    */
   normalize(local = false) {
     const caret = this.currentBlock();
+    /* 选区快照：下面会搬动文本节点（sweepBlock 把浏览器塞到块里的游离文字
+       并回 .w-text、顶层游离节点包段落）。Chromium 会在 insertBefore 搬走
+       承载选区的文本节点时把选区边界**退化成块元素上的 (block, 0)** ——
+       表现为输入法确认后光标跑到文字前面（整行选中含粗体/行内码等行内元素
+       再输入时必现）。收尾时若原边界还在文档里且当前选区已不是它，就放回去。
+       ⛔ 不能反过来「当前选区在 .w-text 里就不管」：退化后的 (block, 0) 也
+       可能被浏览器挂到刚建好的 .w-text 上，一样看着像在字前。normalize 自己
+       不主动挪光标（空壳那个分支用 caretMark 单独摆），所以这里恢复是安全的。 */
+    const sel0 = window.getSelection();
+    const snap = sel0 && sel0.rangeCount
+      ? { an: sel0.anchorNode, ao: sel0.anchorOffset, fn: sel0.focusNode, fo: sel0.focusOffset }
+      : null;
     const near = caret
       ? [caret.previousElementSibling, caret, caret.nextElementSibling].filter(Boolean)
       : null;
@@ -3224,7 +3361,11 @@ export class WysiwygEditor {
       if (type === 'table' || type === 'hr') continue;
       let t = b.querySelector('.w-text');
       if (!t) {
-        t = mkText('');
+        /* 先建**空**的 .w-text：mkText('') 自带占位 <br>，sweepBlock 把浏览器
+           塞在块里的文字并进来后那个 <br> 会留在字后（多出一行高），而收尾的
+           ensurePlaceholder 看到有字了不会再动它。空块由 ensurePlaceholder 兜底 */
+        t = document.createElement('span');
+        t.className = 'w-text';
         b.appendChild(t);
       }
       this.sweepBlock(b, t);
@@ -3239,10 +3380,17 @@ export class WysiwygEditor {
       const blankInline = (el) => !el.textContent.replace(/\u200b/g, '') && !el.querySelector('img');
       const r0 = window.getSelection();
       const caret0 = r0 && r0.rangeCount ? r0.getRangeAt(0) : null;
-      let caretInBlank = false;
+      /* 光标正夹在空壳里时不能删完壳再 `setCaretOffset(t, 0)` —— 那会把光标
+         甩回块首（长段落里写着写着光标一下跑到最前面）。原位置留一个注释
+         节点当书签，等空壳清完按书签算偏移，落回壳原来的位置。 */
+      let caretMark = null;
       t.querySelectorAll('strong,em,code,del,b,i,strike,a').forEach((el) => {
         if (!blankInline(el)) return;
-        if (caret0 && el.contains(caret0.startContainer)) caretInBlank = true;
+        if (caret0 && el.contains(caret0.startContainer)) {
+          if (!caretMark) { caretMark = document.createComment(''); el.replaceWith(caretMark); }
+          else el.remove();
+          return;
+        }
         el.remove();
       });
       /* 行内码只能一层。粘贴的富文本、旧版本留下的 <code><code>x</code></code>
@@ -3269,11 +3417,28 @@ export class WysiwygEditor {
       } else {
         ensurePlaceholder(t);
       }
-      // 删掉的那个空元素如果正夹着光标，光标现在悬空了，放回块里
-      if (caretInBlank) setCaretOffset(t, 0);
+      // 删掉的空壳如果正夹着光标，按书签把它放回壳原来的位置
+      if (caretMark) {
+        const pre = document.createRange();
+        pre.selectNodeContents(t);
+        pre.setEndBefore(caretMark);
+        const off = pre.toString().length;
+        caretMark.remove();
+        setCaretOffset(t, off);
+      }
     }
 
     if (!this.root.firstElementChild) this.root.appendChild(mkPara(''));
+
+    if (snap && snap.an && snap.fn && snap.an.isConnected && snap.fn.isConnected
+      && this.root.contains(snap.an) && this.root.contains(snap.fn)) {
+      const s = window.getSelection();
+      const same = s.rangeCount && s.anchorNode === snap.an && s.anchorOffset === snap.ao
+        && s.focusNode === snap.fn && s.focusOffset === snap.fo;
+      if (!same) {
+        try { s.setBaseAndExtent(snap.an, snap.ao, snap.fn, snap.fo); } catch { /* 节点已不可用 */ }
+      }
+    }
   }
 
   /* ---------------- 输入即转换（Markdown 语法糖） ---------------- */
@@ -3312,7 +3477,7 @@ export class WysiwygEditor {
       this.flush();
       return true;
     }
-    if (block.dataset.type !== 'p') return this.upgradeTaskItem(block);
+    if (block.dataset.type !== 'p' && block.dataset.type !== 'lc') return this.upgradeTaskItem(block);
     const t = textEl(block);
     const sel = window.getSelection();
     if (!sel.rangeCount || !sel.isCollapsed) return false;
@@ -3376,6 +3541,8 @@ export class WysiwygEditor {
       return true;
     }
 
+    /* 子内容块里敲列表标记：新项跟当前子内容同级（不退到顶格） */
+    const baseInd = block.dataset.type === 'lc' ? Math.min(MAX_INDENT, +(block.dataset.indent || 0)) : 0;
     const rules = [
       [/^(#{1,6})\s$/, (m) => mkHeading(m[1].length)],
       /* 空格才是触发条件，单看 ``` 就转的话语言名会被吃掉：
@@ -3387,9 +3554,9 @@ export class WysiwygEditor {
          文件里来的 > [!info] 由 parseMarkdown 认 */
       [/^\[!(info|warning|danger|success|note|tip|important|caution)\]\s$/i,
         (m) => mkQuote('', 0, normalizeCallout(m[1]), '')],
-      [/^([-*+])\s\[([ xX])\]\s$/, (m) => mkLi('task', '', 0, m[2].toLowerCase() === 'x')],
-      [/^([-*+])\s$/, () => mkLi('ul', '')],
-      [/^(\d{1,9})[.)]\s$/, (m) => mkLi('ol', '', 0, false, parseInt(m[1], 10) || 1)],
+      [/^([-*+])\s\[([ xX])\]\s$/, (m) => mkLi('task', '', baseInd, m[2].toLowerCase() === 'x')],
+      [/^([-*+])\s$/, () => mkLi('ul', '', baseInd)],
+      [/^(\d{1,9})[.)]\s$/, (m) => mkLi('ol', '', baseInd, false, parseInt(m[1], 10) || 1)],
     ];
 
     for (const [re, build] of rules) {
@@ -3612,7 +3779,11 @@ export class WysiwygEditor {
 
   handleKey(e) {
     if (this.loading) { e.preventDefault(); return; }   // 大文档分块载入期间不响应
-    if (e.isComposing) return;
+    /* 229 = VK_PROCESSKEY：输入法组字期间的按键。真机上某些输入法的确认键
+       （回车/空格/数字）keydown 到达时 isComposing 已经是 false，只剩 229 ——
+       不拦会把回车当拆段、Tab 当缩进，光标当场跳去别的块。app.js 的斜杠面板、
+       compare 的按键都按同一个判据拦。 */
+    if (e.isComposing || e.keyCode === 229) return;
     if (this.handleBlockSelKey(e)) return;
 
     /* Ctrl+Shift+↑/↓：整块移动（Notion 同款）。有块选中时上面已经消费掉了，
@@ -3717,9 +3888,27 @@ export class WysiwygEditor {
       if (e.shiftKey) {
         if (ind > 0) this.setIndent(block, ind - 1);
         else this.toParagraph(block, 0);
-      } else if (ind < MAX_INDENT) {
-        this.setIndent(block, ind + 1);
+        return;
       }
+      if (ind >= MAX_INDENT) return;
+      /* Tab 的两种意思：
+         ① 前一项就在同一层或更深（有「上一项」可以当父）→ 缩进一级变子列表，
+            和一直以来的行为一致；
+         ② 自己已在子级、而前一项比它浅（这一层下面没有别的项可当父）→ 再按
+            Tab 不再凭空造出更深的孤儿层级，而是把这一项取消编号、变成上一项
+            的子内容块（用户说的「下一项 Tab 后，再按一个 Tab 改内容块」）。 */
+      const prevLv = this.prevListLevel(block);
+      if (prevLv >= ind) { this.setIndent(block, ind + 1); return; }
+      if (ind > 0) {
+        const owner = this.ownerIndentFor(block, ind);
+        if (owner >= 0) this.toListContent(block, owner);
+      }
+      return;
+    }
+    if (block && block.dataset.type === 'lc') {
+      e.preventDefault();
+      /* 子内容块上按 Tab / Shift+Tab：恢复成编号子项（撤销「再按一次 Tab」） */
+      this.toListItem(block, (+block.dataset.indent || 0) + 1);
       return;
     }
     if (block && block.dataset.type === 'code') {
@@ -3750,6 +3939,14 @@ export class WysiwygEditor {
       return;
     }
     e.preventDefault();
+    /* Shift+Enter：列表项里的「子内容」块（Typora 式，不带编号的正文段落）。
+       在 li 上把光标后的内容（或空）切成一个 lc 子段；在 lc 上再按 = 同属主
+       的下一段（空 lc 上不叠空块）。普通段落里的 Shift+Enter 保持原样。 */
+    if (e.shiftKey && (type === 'li' || type === 'lc')) {
+      if (type === 'lc' && this.isEmptyBlock(block)) return;
+      this.splitToChildContent(block);
+      return;
+    }
     if (type === 'code' || type === 'math') {
       /* 块内回车**永远**是换行。曾经按 Typora 的约定「停在空末行再按一次就出块」，
          结果是：写完一行顺手回车想空一行，第二下就被弹出去，还要按退格把块收回来。
@@ -3774,7 +3971,154 @@ export class WysiwygEditor {
       }
     }
     this.hideHashes(block);           // 回车 = 这个标题写完了，### 收起
+    if (type === 'lc') { this.enterInLc(block); return; }
     this.splitBlock(block);
+  }
+
+  /** 子内容块所属的列表项：往前找层级 ≤ 自己的第一条 li（跳过更深的子项） */
+  ownerLiOf(block) {
+    if (!block || block.dataset.type !== 'lc') return null;
+    const lvl = +block.dataset.indent || 0;
+    let n = block.previousElementSibling;
+    while (n) {
+      const ty = n.dataset.type;
+      if (ty === 'li') {
+        if ((+n.dataset.indent || 0) <= lvl) return n;
+      } else if (ty !== 'lc') {
+        break;
+      }
+      n = n.previousElementSibling;
+    }
+    return null;
+  }
+
+  /** 紧挨着的前一条列表块（li / lc）的层级；前面不是列表返回 -1 */
+  prevListLevel(block) {
+    const prev = block.previousElementSibling;
+    if (!prev) return -1;
+    const ty = prev.dataset.type;
+    if (ty !== 'li' && ty !== 'lc') return -1;
+    return +prev.dataset.indent || 0;
+  }
+
+  /** 自己在 `indent` 层时，往上找能当父项的那条列表块的层级（找不到返回 -1） */
+  ownerIndentFor(block, indent) {
+    let n = block.previousElementSibling;
+    while (n) {
+      const ty = n.dataset.type;
+      if (ty === 'li' || ty === 'lc') {
+        const lv = +n.dataset.indent || 0;
+        if (lv < indent) return lv;
+      } else {
+        break;
+      }
+      n = n.previousElementSibling;
+    }
+    return -1;
+  }
+
+  /** 列表项 → 子内容块（取消编号，变成上一项的内容） */
+  toListContent(block, ownerIndent) {
+    const t = textEl(block);
+    const off = offsetIn(t);
+    const lc = mkLc('', ownerIndent);
+    const lt = textEl(lc);
+    lt.innerHTML = '';
+    while (t.firstChild) lt.appendChild(t.firstChild);
+    ensurePlaceholder(lt);
+    block.replaceWith(lc);
+    this.renumber();
+    this.hCoalesce = false;
+    this.flush();
+    setCaretOffset(lt, off);
+  }
+
+  /** 子内容块 → 列表项（恢复编号，层级 `indent`；kind 缺省沿用所属列表的 kind） */
+  toListItem(block, indent, kind) {
+    const lvl = Math.max(0, Math.min(MAX_INDENT, indent));
+    const owner = kind ? null : this.ownerLiOf(block);
+    const listKind = kind || (owner && owner.dataset.list) || 'ul';
+    const t = textEl(block);
+    const off = offsetIn(t);
+    const li = mkLi(listKind, '', lvl);
+    const lt = textEl(li);
+    lt.innerHTML = '';
+    while (t.firstChild) lt.appendChild(t.firstChild);
+    ensurePlaceholder(lt);
+    block.replaceWith(li);
+    this.renumber();
+    this.hCoalesce = false;
+    this.flush();
+    setCaretOffset(lt, off);
+  }
+
+  /** Shift+Enter：把光标后的内容切进一个新的子内容块（li / lc → 同属主的 lc） */
+  splitToChildContent(block) {
+    const t = textEl(block);
+    const sel = window.getSelection();
+    let frag;
+    if (sel.rangeCount && t.contains(sel.getRangeAt(0).endContainer)) {
+      const range = sel.getRangeAt(0);
+      const tail = range.cloneRange();
+      tail.selectNodeContents(t);
+      tail.setStart(range.endContainer, range.endOffset);
+      frag = tail.extractContents();
+    } else {
+      frag = document.createDocumentFragment();
+    }
+    if (!t.textContent && !t.querySelector('img')) t.innerHTML = '<br>';
+    const ind = +block.dataset.indent || 0;
+    const nb = mkLc('', ind);
+    const nt = textEl(nb);
+    nt.innerHTML = '';
+    nt.appendChild(frag);
+    ensurePlaceholder(nt);
+    block.after(nb);
+    this.placeCaretStart(nb);
+    this.renumber();
+    this.hCoalesce = false;
+    this.flush();
+  }
+
+  /** 在子内容块里按回车：回到列表 —— 空块（或光标在行首）这一块直接变回
+      所属层级的列表项；否则光标后的内容切成一条新的列表项接在后面 */
+  enterInLc(block) {
+    const owner = this.ownerLiOf(block);
+    const kind = (owner && owner.dataset.list) || 'ul';
+    const ind = +block.dataset.indent || 0;
+    const t = textEl(block);
+    const sel = window.getSelection();
+    const off = offsetIn(t);
+    const atStart = this.isCaretAtStart(block);
+    if (this.isEmptyBlock(block) || atStart || !sel.rangeCount || !t.contains(sel.getRangeAt(0).endContainer)) {
+      const li = mkLi(kind, '', ind);
+      const lt = textEl(li);
+      lt.innerHTML = '';
+      while (t.firstChild) lt.appendChild(t.firstChild);
+      ensurePlaceholder(lt);
+      block.replaceWith(li);
+      this.renumber();
+      this.hCoalesce = false;
+      this.flush();
+      setCaretOffset(lt, atStart ? 0 : Math.min(off, lt.textContent.length));
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const tail = range.cloneRange();
+    tail.selectNodeContents(t);
+    tail.setStart(range.endContainer, range.endOffset);
+    const frag = tail.extractContents();
+    if (!t.textContent && !t.querySelector('img')) t.innerHTML = '<br>';
+    const li = mkLi(kind, '', ind);
+    const lt = textEl(li);
+    lt.innerHTML = '';
+    lt.appendChild(frag);
+    ensurePlaceholder(lt);
+    block.after(li);
+    this.placeCaretStart(li);
+    this.renumber();
+    this.hCoalesce = false;
+    this.flush();
   }
 
   handleBackspace(e, block, cell) {
@@ -3805,6 +4149,34 @@ export class WysiwygEditor {
       else this.toParagraph(block, 0);   // 顶层列表项 ← 退回普通段落
       return;
     }
+    if (type === 'lc') {
+      e.preventDefault();
+      if (this.isEmptyBlock(block)) {
+        /* 空子内容块：删掉，光标退回所属列表项末尾 */
+        const owner = this.ownerLiOf(block) || block.previousElementSibling;
+        block.remove();
+        if (owner) this.placeCaretEnd(owner);
+        else this.root.appendChild(mkPara(''));
+        this.renumber();
+        this.hCoalesce = false;
+        this.flush();
+        return;
+      }
+      const prevLc = block.previousElementSibling;
+      if (prevLc && prevLc.dataset.type === 'lc') { this.mergeBack(block, prevLc); return; }
+      if (prevLc && prevLc.dataset.type === 'li'
+        && (+prevLc.dataset.indent || 0) <= (+block.dataset.indent || 0)) {
+        this.mergeBack(block, prevLc);
+        return;
+      }
+      if (prevLc && prevLc.dataset.type === 'li') {
+        this.toListItem(block, (+block.dataset.indent || 0) + 1);
+        return;
+      }
+      this.toParagraph(block, 0);
+      return;
+    }
+
     if (type === 'bq') {
       e.preventDefault();
       const lvl = +block.dataset.indent || 0;
@@ -4210,7 +4582,8 @@ export class WysiwygEditor {
     if (type === 'bq') return !block.dataset.bqTail;
     if (type === 'li') {
       const next = block.nextElementSibling;
-      return !(next && next.dataset && next.dataset.type === 'li');
+      /* 紧跟子内容块时也交给浏览器（和下一个 li 一样，都是列表的一部分） */
+      return !(next && next.dataset && (next.dataset.type === 'li' || next.dataset.type === 'lc'));
     }
     /* 表格靠上面的 cell 分支处理：块本身不长光标位，这里再放行会让
        光标在表格根节点上乱跑 */
@@ -4893,6 +5266,8 @@ export class WysiwygEditor {
         if (nx && nx.dataset.type === 'bq' && !nx.dataset.bqStart) b.dataset.bqTail = '1';
         else delete b.dataset.bqTail;
       }
+      /* 子内容块不打断列表（既不清空计数，也不占编号） */
+      if (b.dataset.type === 'lc') continue;
       if (b.dataset.type !== 'li') { counters = []; continue; }
       if (b.dataset.list !== 'ol') continue;
       const ind = +b.dataset.indent || 0;
@@ -5152,6 +5527,11 @@ export class WysiwygEditor {
   toggleList(kind) {
     const block = this.currentBlock();
     if (!block) return;
+    if (block.dataset.type === 'lc') {
+      /* 子内容块点列表：在原地变成所属层级的列表项（不另起一行、不丢层级） */
+      this.toListItem(block, +block.dataset.indent || 0, kind);
+      return;
+    }
     if (block.dataset.type === 'li') {
       const same = (block.dataset.list || 'ul') === kind;
       if (same) { this.toParagraph(block, null); return; }
@@ -5298,7 +5678,8 @@ export class WysiwygEditor {
         case 'math': return mkMath(line);
         // 只有第一行顶 [!info] 头，其余是续行（见下面的 coFollow）
         case 'bq': return mkQuote(line, 0, i === 0 ? opts.callout || '' : '');
-        case 'li': return mkLi(opts.list || 'ul', line, 0, false, 1);
+        case 'li': return mkLi(opts.list || 'ul', line,
+          from === 'lc' ? Math.min(MAX_INDENT, +(block.dataset.indent || 0)) : 0, false, 1);
         default: return /^h[1-6]$/.test(type) ? mkHeading(+type[1], line) : mkPara(line);
       }
     });
@@ -5389,6 +5770,9 @@ export class WysiwygEditor {
         const mark = kind === 'ol' ? `${+(b.dataset.num || 1)}. `
           : kind === 'task' ? `- [${b.dataset.checked === '1' ? 'x' : ' '}] ` : '- ';
         out.push(pad + mark + (rb.text || ''));
+      } else if (rb.type === 'lc') {
+        const pad = ' '.repeat((Math.max(0, +(b.dataset.indent || 0)) + 1) * 2);
+        out.push(pad + (rb.text || ''));
       } else {
         out.push((rb.lines || [rb.text || '']).join('\n'));
       }
@@ -6161,7 +6545,8 @@ export class WysiwygEditor {
        那样列表被拦腰截断（`- 第二项` 后面冒出三个普通段落，还各隔一个空行）。
        续行规则和回车完全一致：li 续同 kind 同缩进，bq 续同缩进并接住提示块颜色。 */
     const hostBlock = this.currentBlock();
-    if (hostBlock && (hostBlock.dataset.type === 'li' || hostBlock.dataset.type === 'bq')) {
+    if (hostBlock && (hostBlock.dataset.type === 'li' || hostBlock.dataset.type === 'lc'
+      || hostBlock.dataset.type === 'bq')) {
       this.pasteLinesInContainer(hostBlock, lines);
       return;
     }
@@ -6200,9 +6585,10 @@ export class WysiwygEditor {
       sel.getRangeAt(0).deleteContents();
       document.execCommand('insertText', false, items[0]);
       for (let i = 1; i < items.length; i++) {
-        /* 等于按一次回车：li 续同 kind、同缩进，bq 续同缩进并接住提示块的颜色。
+        /* 等于按一次回车：li 续同 kind、同缩进，lc 变同层列表项，bq 续同缩进并接住提示块的颜色。
            拆完光标落在新块行首，接着写下一行。 */
-        this.splitBlock(cur, true);
+        if (cur.dataset.type === 'lc') this.enterInLc(cur);
+        else this.splitBlock(cur, true);
         cur = this.currentBlock() || cur;
         document.execCommand('insertText', false, items[i]);
       }

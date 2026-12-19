@@ -2125,6 +2125,180 @@ window.__run = () => {
   eq('拖 60px 宽度增加 60', im2.getAttribute('width'), 360);
   has('松手后尺寸落进 markdown', /\|360\]\(a\.png\)/.test(ed.toMarkdown()));
 
+  /* 35b. 子列表项里只有一张图片：图片后回车仍留在同一级续项。
+     旧「空块」判据只看文字 —— 含图项被当成空项走 splitBlock 的退出分支
+     `setIndent(ind-1)`，整项莫名升成父级。 */
+  T.reset('- 父\n  - 子\n  - ![x](a.png)');
+  caretEndOf('.w-li .w-text');
+  T.key('Enter');
+  eq('含图子项回车：留下的项仍在子级', T.blocks()[2], 'li:ul@1=');
+  eq('含图子项回车：新项同缩进（不升父级）', T.blocks()[3], 'li:ul@1=');
+  T.type('续');
+  eq('含图子项回车：续项写法', T.out(), '- 父\n  - 子\n  - ![x](a.png)\n  - 续');
+  T.reset('- 父\n  - ![x](a.png)尾');
+  caretEndOf('.w-li .w-text');
+  T.key('Enter');
+  eq('含图含字子项回车：新项同缩进', T.blocks()[2], 'li:ul@1=');
+  T.reset('- ![x](a.png)');
+  caretEndOf('.w-li .w-text');
+  T.key('Enter');
+  eq('顶层含图项回车：仍是同类型列表项', T.blocks()[1], 'li:ul@0=');
+  eq('顶层含图项回车：不进段落', T.blocks()[0], 'li:ul@0=');
+
+  /* 36. 输入法确认后光标不许被规范化甩到字前（两个真实缺陷的回归）
+     ① 整行选中含行内元素输入 → Chromium 把 .w-text 拆掉、文字直接挂在块上；
+        规范化把文字搬回 .w-text 时选区边界退化成 (block, 0) → 光标跑到字前。
+     ② 清掉夹着光标的空行内壳时旧代码 `setCaretOffset(t, 0)` 直接把光标甩回块首。 */
+  {
+    T.reset('**旧**中');
+    const b0 = root.children[0];
+    b0.innerHTML = '你好';                     // 模拟 Chromium 整行替换后的 DOM
+    const tn = b0.firstChild;
+    {
+      const r = document.createRange();
+      r.setStart(tn, 2); r.collapse(true);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    }
+    ed.onInput();
+    has('整行替换：.w-text 被重建', !!b0.querySelector('.w-text'));
+    eq('整行替换：不留占位 <br>', b0.querySelector('.w-text').innerHTML, '你好');
+    has('整行替换：选区落回正文文本', getSelection().anchorNode === b0.querySelector('.w-text').firstChild);
+    eq('整行替换：光标仍在字后', ed.caretState().offset, 2);
+    T.type('！');
+    eq('整行替换：接着打的字接在字后', T.out(), '你好！');
+  }
+  {
+    T.reset('甲乙');
+    const t = root.querySelector('.w-text');
+    t.innerHTML = '前<strong>\u200b</strong>后';
+    const st = t.querySelector('strong');
+    {
+      const r = document.createRange();
+      r.setStart(st.firstChild, 1); r.collapse(true);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    }
+    ed.onInput();
+    eq('空壳删掉后光标落回壳原位（不是块首）', ed.caretState().offset, 1);
+    eq('空壳没留下', root.querySelector('.w-text').innerHTML, '前后');
+    T.type('中');
+    eq('空壳原位接着打字', T.out(), '前中后');
+  }
+  {
+    T.reset('甲');
+    ed.restoreCaret({ blockIndex: 0, offset: 1 });
+    const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'keyCode', { value: 229 });
+    root.dispatchEvent(ev);
+    eq('组字确认键（keyCode 229）不拆段', T.blocks().length, 1);
+    eq('组字确认键（keyCode 229）正文不变', T.out(), '甲');
+  }
+
+  /* 36b. 列表子内容块（lc）：Shift+Enter 给列表项加不带编号的子内容 / Tab 再按一次
+     把子项取消编号变成上一项的内容 / 往返与预览 */
+  {
+    T.reset('- 列表项');
+    caretEndOf('.w-li .w-text');
+    T.key('Enter', { shiftKey: true });
+    eq('Shift+Enter 开子内容块', T.blocks()[1], 'lc@0=');
+    T.type('子内容');
+    eq('子内容块写回 md', T.out(), '- 列表项\n  子内容');
+    T.key('Enter');
+    T.type('下一项');
+    eq('子内容里回车回到列表', T.out(), '- 列表项\n  子内容\n- 下一项');
+  }
+  {
+    T.reset('- 甲乙丙');
+    T.caret(0, 2);
+    T.key('Enter', { shiftKey: true });
+    eq('Shift+Enter 行中：前段留在列表项', T.blocks()[0], 'li:ul@0=甲乙');
+    eq('Shift+Enter 行中：后段进子内容块', T.blocks()[1], 'lc@0=丙');
+  }
+  {
+    T.reset('- 父\n  - 子');
+    caretEndOf('.w-li .w-text');
+    T.key('Enter', { shiftKey: true });
+    T.type('说明');
+    eq('子项 Shift+Enter：子内容带缩进', T.out(), '- 父\n  - 子\n    说明');
+    eq('子项 Shift+Enter：lc 层级跟随所属项', T.blocks()[2], 'lc@1=说明');
+  }
+  {
+    T.reset('- 甲\n- 乙');
+    T.caret(1, 1);
+    T.key('Tab');
+    eq('Tab 一次仍变子列表', T.blocks()[1], 'li:ul@1=乙');
+    T.key('Tab');
+    eq('Tab 两次：变上一项的子内容块', T.blocks()[1], 'lc@0=乙');
+    eq('Tab 两次：写回 md', T.out(), '- 甲\n  乙');
+  }
+  {
+    T.reset('1. 甲\n2. 乙');
+    T.caret(1, 1);
+    T.key('Tab');
+    T.key('Tab');
+    eq('有序列表：Tab 两次变子内容', T.blocks()[1], 'lc@0=乙');
+    eq('有序列表：子内容按正文列缩进', T.out(), '1. 甲\n   乙');
+    caretEndOf('.w-lc .w-text');
+    T.key('Enter');
+    T.type('丙');
+    eq('有序列表：子内容后回车接着编号', T.out(), '1. 甲\n   乙\n2. 丙');
+  }
+  {
+    T.reset('- 甲\n  乙');
+    eq('解析子内容块', T.blocks()[1], 'lc@0=乙');
+    T.caret(1, 1);
+    T.key('Tab');
+    eq('子内容块按 Tab 恢复成编号子项', T.blocks()[1], 'li:ul@1=乙');
+    eq('恢复后写回 md', T.out(), '- 甲\n  - 乙');
+  }
+  {
+    T.reset('- 甲');
+    T.key('Tab');
+    eq('首项 Tab 不凭空造成孤儿层级', T.blocks()[0], 'li:ul@0=甲');
+  }
+  {
+    const md = '- 父\n  - 子\n    子内容\n  - 子二\n- 尾';
+    T.reset(md);
+    eq('子内容块往返一致', T.out(), md);
+    eq('子内容块块类型',
+      T.blocks().join('|'), 'li:ul@0=父|li:ul@1=子|lc@1=子内容|li:ul@1=子二|li:ul@0=尾');
+    const md2 = '1. 甲\n   内容\n2. 乙';
+    T.reset(md2);
+    eq('有序列表子内容往返一致', T.out(), md2);
+    eq('有序续项不被当新起点', T.blocks().join('|'), 'li:ol@0=甲|lc@0=内容|li:ol@0=乙');
+  }
+  {
+    T.reset('- 甲\n  乙');
+    T.caret(1, 0);
+    T.key('Backspace');
+    eq('子内容行首退格并回上一项', T.out(), '- 甲乙');
+    eq('子内容行首退格后只剩一块', T.blocks().length, 1);
+  }
+  {
+    T.reset('- 项');
+    caretEndOf('.w-li .w-text');
+    T.key('Enter', { shiftKey: true });
+    T.key('Backspace');
+    eq('空子内容块退格删掉', T.blocks().join('|'), 'li:ul@0=项');
+  }
+  {
+    T.reset('- 甲\n  乙丙');
+    T.caret(1, 1);
+    T.key('Enter');
+    eq('子内容行中回车：后半切到新列表项', T.out(), '- 甲\n  乙\n- 丙');
+  }
+  {
+    T.reset('- 甲\n  乙');
+    T.caret(1, 0);
+    T.key('Enter');
+    eq('子内容行首回车：原地变回同层列表项', T.out(), '- 甲\n- 乙');
+  }
+  has('预览：子内容挂在所属 li 里',
+    renderMarkdown('- 父\n  - 子\n    子内容').includes('<li>子<p class="md-li-cont">子内容</p></li>'));
+  has('预览：松散列表空行后的缩进子内容仍归这一项',
+    renderMarkdown('- 甲\n\n  子内容').includes('<ul><li>甲<p class="md-li-cont">子内容</p></li></ul>'));
+  has('预览：空行不把同类型列表拆成两个',
+    (renderMarkdown('- 甲\n\n- 乙').match(/<ul>/g) || []).length === 1);
+
   /* ============ 视口渲染（超大文档路径） ============ */
   {
     /* 造一份 >1MB、类型齐全的文档：视口模式的正确性靠往返一致性证明 */
@@ -2137,6 +2311,7 @@ window.__run = () => {
       '- 无序一',
       '- 无序二',
       '  - 嵌套项',
+      '    嵌套项的子内容',
       '',
       '1. 有序一',
       '2. 有序二',
@@ -2173,6 +2348,7 @@ window.__run = () => {
     const loadMs = Math.round(performance.now() - t0);
     has('视口: 大文档走视口模式', ed.virtual === true);
     has('视口: DOM 里只有窗口', root.children.length > 0 && root.children.length < 400);
+    has('视口: 列表子内容块被物化', !!root.querySelector('.w-lc'));
     /* 注意：别用 eq 比对整篇文本 —— 1.2MB 字符串进结果对象后，CDP 回传
        几 MB 的 JSON 会把运行器挂死（踩过）。只回布尔与长度。 */
     const rt1 = ed.toMarkdown();
@@ -2180,6 +2356,23 @@ window.__run = () => {
     has('视口: 往返逐字节一致', rt1 === big);
     ed.render(big);
     has('视口: 二次渲染幂等', ed.toMarkdown() === big);
+
+    /* 视口模式下编辑子内容块：Shift+Enter 续段要同步进记录模型 */
+    {
+      ed.render(big);
+      root.focus();
+      const lc0 = root.querySelector('.w-lc');
+      has('视口: 窗口里有子内容块', !!lc0);
+      const txt0 = lc0.querySelector('.w-text');
+      const rr = document.createRange();
+      rr.setStart(txt0.firstChild, txt0.textContent.length);
+      rr.collapse(true);
+      const ss = getSelection(); ss.removeAllRanges(); ss.addRange(rr);
+      T.key('Enter', { shiftKey: true });
+      T.type('续段');
+      has('视口: 子内容块续段写进 md', ed.toMarkdown().includes('嵌套项的子内容\n    续段'));
+      ed.render(big);
+    }
 
     /* 滚动：窗口要能把远处的内容搬进来 */
     const before = root.children[0].textContent;

@@ -5813,7 +5813,7 @@ function setupBlockHandle() {
     if (!isWysMode() || blockMenuOpen()) return;
     const block = wys.currentBlock();
     if (!block || wys.currentCell()) return;
-    if (!/^(p|h[1-6]|li|bq)$/.test(block.dataset.type || '')) return;
+    if (!/^(p|h[1-6]|li|lc|bq)$/.test(block.dataset.type || '')) return;
     const t = block.querySelector('.w-text');
     if (!t) return;
     /* 用 block 口径读偏移：删空一行之后光标会停在 .w-block 上（不在 .w-text 里），
@@ -5929,7 +5929,7 @@ let wysFloatRaf = 0;
 let wysFloatDown = false;     // 正在拖选：松手之前不弹，免得压在拖选终点下面
 /* 只有纯文字块才配行内格式；代码块、公式、表格、分割线、图片块都不弹
    （表格里的行内格式仍可走右键菜单，那里知道「单格内才允许」） */
-const WYS_FLOAT_KINDS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'bq']);
+const WYS_FLOAT_KINDS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'lc', 'bq']);
 
 function checkWysFloat() {
   const bar = el.wysFloat;

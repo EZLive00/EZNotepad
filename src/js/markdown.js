@@ -496,6 +496,14 @@ function listToHtml(items) {
   };
 
   for (const it of items) {
+    // 列表项的子内容块：不新开 <li>，接在上一个 <li> 里当段落
+    if (it.cont) {
+      while (stack.length && stack[stack.length - 1].indent > it.indent) closeList();
+      const top0 = stack[stack.length - 1];
+      // 有打开的列表项就挂进去；孤立的缩进段（前面没有列表项）按普通段落兜底
+      html += top0 && top0.liOpen ? `<p class="md-li-cont">${it.text}</p>` : `<p>${it.text}</p>`;
+      continue;
+    }
     const tag = it.ordered ? 'ol' : 'ul';
 
     // 1. 缩进回退 → 关掉更深的层
@@ -609,12 +617,16 @@ export function renderMarkdown(md, opts = {}) {
 
   const listItems = [];
   const colStack = [];
+  /* 每层列表项的「正文列」（缩进 + 标记宽度，任务项含 `[ ] `）：
+     比这更深的普通段落行是该项的子内容块，归到所属项里不新开列表 */
+  const contentCols = [];
 
   const flushList = () => {
     if (!listItems.length) return;
     out.push(listToHtml(listItems));
     listItems.length = 0;
     colStack.length = 0;
+    contentCols.length = 0;
   };
 
   /** 列表缩进同理：按「列」判断层级，2 / 3 / 4 空格都能读对 */
@@ -674,9 +686,9 @@ export function renderMarkdown(md, opts = {}) {
       continue;
     }
 
-    // 空行
+    // 空行：先不拆列表 —— 松散列表里空行后的缩进段落仍属于上一项
+    // （与编辑器 parseMarkdown 同口径：非列表块出现时才 flushList）
     if (/^\s*$/.test(line)) {
-      flushList();
       i++;
       continue;
     }
@@ -768,8 +780,12 @@ export function renderMarkdown(md, opts = {}) {
         task = t[1].toLowerCase() === 'x';
         text = t[2];
       }
+      const lvl = levelOf(colsOf(ul[1]));
+      const pfx = line.match(/^\s*[-*+]\s+(?:\[[ xX]\]\s+)?/);
+      contentCols[lvl] = colsOf(pfx ? pfx[0] : ul[1] + '- ');
+      contentCols.length = lvl + 1;
       listItems.push({
-        indent: levelOf(colsOf(ul[1])),
+        indent: lvl,
         ordered: false,
         start: 1,
         text: inline(text, resolveImg),
@@ -782,8 +798,12 @@ export function renderMarkdown(md, opts = {}) {
     // 有序列表
     const ol = line.match(/^(\s*)\d+[.)]\s+(.*)$/);
     if (ol) {
+      const lvl = levelOf(colsOf(ol[1]));
+      const pfx = line.match(/^\s*\d+[.)]\s+/);
+      contentCols[lvl] = colsOf(pfx ? pfx[0] : ol[1] + '1. ');
+      contentCols.length = lvl + 1;
       listItems.push({
-        indent: levelOf(colsOf(ol[1])),
+        indent: lvl,
         ordered: true,
         start: +(line.match(/\d+/)?.[0] || 1),
         text: inline(ol[2], resolveImg),
@@ -791,6 +811,20 @@ export function renderMarkdown(md, opts = {}) {
       });
       i++;
       continue;
+    }
+
+    // 列表项的子内容块：缩进到所属项正文列的普通段落行（不拆列表）
+    if (listItems.length && contentCols.length && line.trim()) {
+      const col = colsOf(line.match(/^\s*/)[0]);
+      let owner = -1;
+      for (let k = contentCols.length - 1; k >= 0; k--) {
+        if (contentCols[k] != null && col >= contentCols[k]) { owner = k; break; }
+      }
+      if (owner >= 0) {
+        listItems.push({ indent: owner, cont: true, text: inline(line.trim(), resolveImg) });
+        i++;
+        continue;
+      }
     }
 
     // 段落（连续非空行合并，行尾两个空格 = 硬换行）

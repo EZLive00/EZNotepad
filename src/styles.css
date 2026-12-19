@@ -1624,6 +1624,7 @@ input[type="search"] { cursor: var(--cur-text), text; }
 }
 .md ul, .md ol { padding-left: 1.6em; margin: .85em 0; }
 .md li { margin: .32em 0; }
+.md li > p { margin: .32em 0; }
 .md li > input[type=checkbox] { margin-right: 6px; }
 .md hr { border: none; border-top: var(--bw) solid var(--line-strong); margin: 2.4em 0; }
 .md img { max-width: 100%; border-radius: var(--r-2); }
@@ -3002,6 +3003,10 @@ body[data-theme="dark"] .wysiwyg .w-text span[style*="--dk"] { color: var(--dk) 
   user-select: none; font-variant-numeric: tabular-nums; font-size: .96em;
 }
 .wysiwyg .w-li[data-list="task"] .w-li-marker { display: none; }
+/* 列表项的子内容块（lc）：无标记，正文对齐所属项的正文列（标记列 1.15em + 间隙 8px） */
+.wysiwyg .w-lc {
+  margin: .28em 0; padding-left: calc(1.15em + 8px + var(--li-indent, 0) * 1.55em);
+}
 .wysiwyg .w-check {
   flex: none; width: 14px; height: 14px; margin: 0 2px 0 0;
   accent-color: var(--accent); cursor: pointer; position: relative; top: 1px;
