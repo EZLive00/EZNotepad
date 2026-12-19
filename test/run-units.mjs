@@ -1827,6 +1827,29 @@ eq('命名色也能提亮', /^#[0-9a-f]{6}$/.test(darkVariant('#ff0000')), true)
 ok('渲染时带 --dk', /--dk:#[0-9a-f]{6}/.test(renderMarkdown('<span style="color:#ce2c31">x</span>')));
 ok('--dk 不进文件（白名单不认它）', sanitizeSpanStyle('color:#ce2c31;--dk:#ff4249') === 'color:#ce2c31');
 
+/* ---------- 空文档提示（源码级不变量 111） ----------
+   新建 md 后那一行「输入 / 唤起块菜单，或直接开始写」原来只在 flush() 里摘：
+   打字路径走 queueFlush（停手 400ms 才落账），连续打字时计时器被一路重置，
+   提示跟正在打的字叠在一起好几秒。现在每次 input 先同步一次 syncEmptyHint()，
+   并且它不能因「空状态没变」提前返回（块被规则换成新元素时 data-ph 要补上）。 */
+{
+  const wys = fs.readFileSync('src/js/wysiwyg.js', 'utf8');
+  const css = fs.readFileSync('src/styles.css', 'utf8');
+  const inAt = wys.indexOf('  onInput() {');
+  const inBody = wys.slice(inAt, wys.indexOf('  /**\n   * 输入路径的 flush', inAt));
+  const syncAt = inBody.indexOf('this.syncEmptyHint();');
+  const compAt = inBody.indexOf('if (this.composing) return;');
+  ok('onInput 在 composing 早退之前就同步空文档提示（每键即时退场）',
+    inAt > 0 && syncAt > 0 && compAt > syncAt);
+  const sbAt = wys.indexOf('  syncEmptyHint() {');
+  const sb = wys.slice(sbAt, wys.indexOf('  /* ---------------- DOM 规范化', sbAt));
+  ok('syncEmptyHint 不因「空状态没变」提前返回，data-ph 与当前块保持自洽',
+    sbAt > 0 && !sb.includes('if (empty === had) return;')
+      && sb.includes('if (only.dataset.ph !== ph) only.dataset.ph = ph;'));
+  ok('提示层仍是 attr(data-ph) 的 ::before，摘掉 class 就消失',
+    css.includes('content: attr(data-ph);') && css.includes('.wysiwyg.w-empty-doc > .w-block::before'));
+}
+
 /* ---------- 汇总 ---------- */
 const fail = out.filter((r) => !r.ok);
 out.forEach((r) => {

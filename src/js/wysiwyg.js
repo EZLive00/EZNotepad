@@ -2913,7 +2913,13 @@ export class WysiwygEditor {
   /* ---------------- 输入主流程 ---------------- */
 
   onInput() {
-    if (this.silent || this.loading || this.composing) return;
+    if (this.silent || this.loading) return;
+    /* 空文档提示必须**跟着每一次 input 即时退场**：打字路径走 queueFlush，
+       要停手 400ms 才落账；原来只靠 flush 里的 syncEmptyHint 摘提示，连续打字
+       时计时器被一路重置，正在打的字会和提示叠上好一阵。放在 composing 早退
+       之前：输入法组字文本进 DOM 同样是 input 事件。 */
+    this.syncEmptyHint();
+    if (this.composing) return;
     this.normalize(true);   // 只扫光标附近，见 normalize 的说明
     if (this.applyBlockRule()) { this.renumber(); this.queueFlush(); return; }   // 接管 = 结构变化，全量重排一次
     this.applyInlineRule();
@@ -3124,12 +3130,17 @@ export class WysiwygEditor {
     const only = kids.length === 1 ? kids[0] : null;
     const empty = !!only && (only.dataset.type || 'p') === 'p' && this.isEmptyBlock(only);
     const had = this.root.classList.contains('w-empty-doc');
-    if (empty === had) return;
-    this.root.classList.toggle('w-empty-doc', empty);
+    if (empty !== had) this.root.classList.toggle('w-empty-doc', empty);
     /* 文案挂在**块**上，不是 root：::before 的 attr() 只读它自己所属元素的
-       属性，写在 root 上取不到。 */
-    if (empty) only.dataset.ph = tt('输入 / 唤起块菜单，或直接开始写');
-    else if (only) delete only.dataset.ph;
+       属性，写在 root 上取不到。
+       ⛔ 别在 empty === had 时提前返回：块被 normalize / 规则替换成新元素时
+       class 状态没变（都空），新块却没带 data-ph，提示会空着。 */
+    if (empty) {
+      const ph = tt('输入 / 唤起块菜单，或直接开始写');
+      if (only.dataset.ph !== ph) only.dataset.ph = ph;
+    } else if (only && only.dataset.ph) {
+      delete only.dataset.ph;
+    }
   }
 
   /* ---------------- DOM 规范化 ---------------- */
