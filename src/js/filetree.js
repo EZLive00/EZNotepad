@@ -68,6 +68,7 @@ export class FileTree {
    *   onTerm    (dir) => void                  在某个目录里打开终端
    *   onCompare (leftPath, rightPath) => void  多选两个文件后右键「比较」
    *   onHistory (path, name) => void          右键「历史版本」（按被右键的路径）
+   *   onExpandedChanged (paths) => void       展开状态变了（外面存进设置，下次启动恢复）
    */
   constructor(opt) {
     this.body = opt.body;
@@ -75,6 +76,7 @@ export class FileTree {
     this.onOpen = opt.onOpen || (() => {});
     this.onAddFolder = opt.onAddFolder || null;
     this.onRootsChanged = opt.onRootsChanged || null;
+    this.onExpandedChanged = opt.onExpandedChanged || null;
     this.toast = opt.toast || (() => {});
     this.menu = opt.menu || null;
     this.ask = opt.ask || null;
@@ -92,6 +94,10 @@ export class FileTree {
        换了根就要把上一棵树的展开状态全丢掉。顺序就是显示顺序。 */
     this.roots = [];
     this.expanded = new Set();
+    /* 上一次通知出去的展开状态（排序后拼串）。任何改动 expanded 的地方都走
+       `_notifyExpanded()` —— 它按这份快照去重，render 重放时一层层 _openRow
+       不会反复写设置 */
+    this._expKey = '';
     this.regex = false;        // 搜索是否按正则匹配（侧栏 ⋯ 菜单里的那个开关）
     this.caseSensitive = false;
     /* 「body 现在归谁」的代号。render 与 search 都先把它 +1 记下自己那份，
@@ -156,15 +162,39 @@ export class FileTree {
     return out;
   }
 
-  async setRoots(list) {
+  async setRoots(list, { expandRoots = true } = {}) {
     const next = FileTree._cleanRoots(list);
     this.roots = next;
     this._pruneExpanded();
-    /* 根默认展开：树的意义就是看见里面有什么。收起来的根只在用户自己点过之后
-       才出现（`_closeRow` 会把它从 expanded 里摘掉） */
-    for (const s of next) this.expanded.add(s);
+    /* expandRoots 默认 true =「把这些根都展开」：程序里设根 / 探针换根时，
+       设成某目录就是想看里面的东西。启动恢复要传 false —— 那儿的展开状态来自
+       `setExpanded()` 记住的那一份，没记录就该整棵树都折叠（2026-12-20） */
+    if (expandRoots) for (const s of next) this.expanded.add(s);
     await this.render();
     this._notifyRoots();
+    this._notifyExpanded();
+  }
+
+  /**
+   * 恢复记住的展开状态（启动时、`setRoots` 之前调用）。
+   * 只赋集合，不碰 DOM —— 树是在 `setRoots → render` 时按这份集合把开着的目录
+   * 一层层重放出来。不在任何根下面的旧路径由 `setRoots` 里的 `_pruneExpanded` 剪掉。
+   */
+  setExpanded(list) {
+    this.expanded = new Set((Array.isArray(list) ? list : []).map(FileTree._norm).filter(Boolean));
+    this._expKey = this._expandedKey();
+  }
+
+  /** 展开状态的比较键：排序后拼串，与 Set 的插入顺序无关 */
+  _expandedKey() { return [...this.expanded].sort().join('\n'); }
+
+  /** 展开状态真的变了才通知外面（render 重放 / 幂等展开不会反复写盘） */
+  _notifyExpanded() {
+    if (!this.onExpandedChanged) return;
+    const key = this._expandedKey();
+    if (key === this._expKey) return;
+    this._expKey = key;
+    this.onExpandedChanged([...this.expanded]);
   }
 
   /** 加一个根。已经在列表里就只展开它（不重复加、不报错） */
@@ -181,6 +211,7 @@ export class FileTree {
     this.expanded.add(s);           // 新加进来的根默认展开：加它就是为了看里面的东西
     await this.render();
     this._notifyRoots();
+    this._notifyExpanded();
     return true;
   }
 
@@ -203,9 +234,11 @@ export class FileTree {
 
   /** 展开状态里只留还在某个根下面的路径 */
   _pruneExpanded() {
+    let changed = false;
     for (const p of [...this.expanded]) {
-      if (!this.roots.some((r) => inRoot(p, r))) this.expanded.delete(p);
+      if (!this.roots.some((r) => inRoot(p, r))) { this.expanded.delete(p); changed = true; }
     }
+    if (changed) this._notifyExpanded();
   }
 
   /** 这个路径属于哪个根？不属于任何一个返回空串。多个根互为前缀时取最长的那一个 */
@@ -264,6 +297,7 @@ export class FileTree {
     for (const d of dirs) if (!this.expanded.has(d)) { this.expanded.add(d); opened = true; }
     /* 根要是收着的，它下面的行根本不在 DOM 里 —— 光展开中间层不够 */
     if (!this.expanded.has(root)) { this.expanded.add(root); opened = true; }
+    if (opened) this._notifyExpanded();
     /* 搜索状态下 body 里是命中列表，不是树 —— 重画一次才会回到树上 */
     if (opened || !this.body.querySelector('.ft-row, .ft-root')) await this.render();
 
@@ -336,7 +370,7 @@ export class FileTree {
       /* 重放是「把已经开着的目录一次性摆出来」，不走动画：整棵树刷新时
          几十个目录一起从 0 长出来既慢又乱，而且这里 await 完马上要接着找下一层行 */
       if (row) await this._openRow(row, p, { instant: true });
-      else this.expanded.delete(p);
+      else { this.expanded.delete(p); this._notifyExpanded(); }
     }
   }
 
@@ -502,6 +536,7 @@ export class FileTree {
       /* 已经在 DOM 里（可能是「正在收起」的半路又被点开）：状态翻回展开，
          动画从当前高度倒回去，不重新读盘 */
       this.expanded.add(path);
+      this._notifyExpanded();
       row.classList.add('open');
       if (next._closing) {
         delete next._closing;
@@ -510,6 +545,7 @@ export class FileTree {
       return;
     }
     this.expanded.add(path);
+    this._notifyExpanded();
     row.classList.add('open');
     const kids = document.createElement('div');
     kids.className = 'ft-kids';
@@ -528,6 +564,7 @@ export class FileTree {
 
   _closeRow(row, path) {
     this.expanded.delete(path);
+    this._notifyExpanded();
     row.classList.remove('open');
     const kids = row.nextElementSibling;
     if (!kids || !kids.classList.contains('ft-kids')) return;
@@ -829,6 +866,7 @@ export class FileTree {
     this.sel = new Set([...this.sel].map(fix));
     this.anchor = fix(this.anchor);
     if (this.activePath) this.activePath = fix(this.activePath);
+    this._notifyExpanded();
   }
 
   _rowMenu(ev, entry) {

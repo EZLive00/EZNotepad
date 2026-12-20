@@ -982,6 +982,54 @@ try {
     const afterCtx = await ev(`window.__snp.editor.toMarkdown()`);
     ok('右键从续行删除仍是块级',
       !/第一行|第二行|第三行/.test(afterCtx) && afterCtx.includes('尾段'), JSON.stringify(afterCtx));
+
+    /* 所见即所得右键的剪贴板三项：以前只有「全选」，想把一段话带走还得自己记 Ctrl+C。
+       动作走同一组 commands，动手前要把打开菜单时存的选区（wysMenuRange）还回去 */
+    await fresh('blocks-clip.md');
+    await ev(`(() => {
+      const b = document.querySelectorAll('.wysiwyg > .w-block')[0];
+      const t = b.querySelector('.w-text') || b;
+      const r = document.createRange();
+      r.selectNodeContents(t);
+      const s = window.getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+      window.__clipCalls = [];
+      const orig = document.execCommand.bind(document);
+      window.__execOrig = orig;
+      document.execCommand = (cmd, ...args) => {
+        if (cmd === 'copy' || cmd === 'cut') {
+          window.__clipCalls.push({ cmd, sel: String(window.getSelection() || '') });
+          return true;
+        }
+        return orig(cmd, ...args);
+      };
+      b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 120 }));
+      return 1;
+    })()`);
+    const clipItems = await ev(`(() => {
+      const pills = [...document.querySelectorAll('.ctx-menu .ctx-pill')].map((e) => e.textContent.trim());
+      const items = [...document.querySelectorAll('.ctx-menu .ctx-item .ctx-label')].map((e) => e.textContent);
+      const leads = [...document.querySelectorAll('.ctx-menu .ctx-lead')].map((e) => e.textContent);
+      return { pills, items, leads };
+    })()`);
+    ok('所见即所得右键有剪贴板一行（剪切 / 复制 / 粘贴）和全选',
+      clipItems.leads.includes('剪贴板')
+        && ['剪切', '复制', '粘贴'].every((s) => clipItems.pills.includes(s))
+        && clipItems.items.includes('全选'),
+      JSON.stringify(clipItems));
+    const copiedOk = await ev(`(() => {
+      const b = [...document.querySelectorAll('.ctx-menu .ctx-pill')]
+        .find((e) => e.textContent.trim() === '复制');
+      if (!b) return false;
+      b.click();
+      return true;
+    })()`);
+    const clipCall = await ev(`window.__clipCalls.slice(-1)[0] || null`);
+    ok('右键「复制」走浏览器 copy 命令，作用于选中的文字',
+      copiedOk && !!clipCall && clipCall.cmd === 'copy' && /第一行/.test(clipCall.sel),
+      JSON.stringify(clipCall));
+    await ev(`(() => { document.execCommand = window.__execOrig; return 1; })()`);
   }
 
   /* ---- 关闭提示：Y 保存 / N 不保存 / Esc 取消 ----

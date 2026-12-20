@@ -98,6 +98,7 @@ const menu = () => ev(`(() => {
       && h.previousElementSibling.classList.contains('ctx-sep'))),
     leads: [...m.querySelectorAll('.ctx-lead')].map((l) => l.textContent),
     arias: [...m.querySelectorAll('.ctx-pill')].map((p) => p.getAttribute('aria-label')),
+    pillsText: [...m.querySelectorAll('.ctx-pill')].map((p) => p.textContent.trim()),
     pills: m.querySelectorAll('.ctx-pill').length,
     dangerPills: m.querySelectorAll('.ctx-pill.danger').length,
     items: m.querySelectorAll('.ctx-item').length,
@@ -170,13 +171,18 @@ ok('分组标题是 文字 / 段落 / 表格', JSON.stringify(m.heads) === JSON.
 /* 单元格里也能改颜色 / 字号（存进 md 仍然是 span，表格序列化走 inlineToMd） */
 ok('表格里也有颜色 / 字号两行（单元格内的行内格式）',
   m.leads.includes('颜色') && m.leads.includes('字号'), JSON.stringify(m.leads));
-/* 去掉文字格式那五行（样式 / 颜色 / 字号 / 级别 / 列表）之后，表格组本身还是
+/* 去掉文字格式那五行（样式 / 颜色 / 字号 / 级别 / 列表）与剪贴板行之后，表格组本身还是
    插入 / 对齐 / 删除 + 换行 */
-const tblLeads = m.leads.filter((l) => !['样式', '颜色', '字号', '级别', '列表'].includes(l));
+const tblLeads = m.leads.filter((l) => !['样式', '颜色', '字号', '级别', '列表', '剪贴板'].includes(l));
 ok('表格组是 插入 / 对齐 / 删除 三行小按钮，末尾跟一行换行开关',
   JSON.stringify(tblLeads) === JSON.stringify(['插入', '对齐', '删除', '换行']), JSON.stringify(m.leads));
 ok('删除行三个按钮带 danger 样式', m.dangerPills === 3, `${m.dangerPills} 个`);
 ok('底部保留 全选 / 查找替换', m.items === 2, `${m.items} 项`);
+/* 剪贴板三项横排成一行（lead「剪贴板」+ 三颗药丸），不占用竖排 .ctx-item —— 竖排三行
+   会把菜单撑到 512px，超过下面的 480 上限。它们不是「底部保留」那两项的一部分 */
+ok('剪贴板一行横排（剪切 / 复制 / 粘贴），不额外占竖排项',
+  m.leads.includes('剪贴板') && ['剪切', '复制', '粘贴'].every((s) => m.pillsText && m.pillsText.includes(s)),
+  JSON.stringify({ leads: m.leads, pills: m.pills, items: m.items }));
 /* 高度上限防的是「菜单变成一根竖长条」，原来写死 460。2.2.0 给「文字」组添了
    颜色 / 字号两行紧凑行（表格里也一样摆），实测 465px —— 那两行是功能本身，不是
    又塞了东西，所以门槛改成跟视口挂钩：小窗口里仍然不许长到占掉大半个屏幕。 */

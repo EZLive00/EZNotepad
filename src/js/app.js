@@ -1595,6 +1595,12 @@ const tree = new FileTree({
     settings.folders = roots.slice();
     saveSettings();
   },
+  /* 展开状态也交给外面存：程序重开时按它恢复（2026-12-20）。树是懒加载的，
+     只记路径不记内容，恢复时该读哪一层读哪一层 */
+  onExpandedChanged: (paths) => {
+    settings.treeExpanded = paths.slice();
+    saveSettings();
+  },
   /* 树里选中两个文件右键「比较」：左边是被右键的那个 */
   onCompare: (l, r) => be.openCompareWindow(l, r).catch((e) => toast(tt('打不开对比窗口：') + e)),
   /* 右键「历史版本」按被右键的那个路径列快照；那个文件可能没打开，
@@ -1900,7 +1906,12 @@ function setupSidebar() {
 
   setSide(settings.side || 'outline');
   // 有记住的根就都画出来；没有也要画一次（显示「还没打开文件夹」的引导）
-  tree.setRoots(settings.folders || []).catch(() => {});
+  /* 展开状态跟根列表分段恢复：先按上次记住的那份填 expanded，再让 setRoots 只画
+     不展开（expandRoots: false）—— 没存过（首次启动 / 老版本升级）就是空集合，
+     整棵树全部折叠（2026-12-20）。⛔ 别用 setRoots 的默认展开，那会把每个根都展开，
+     用户上次折着的东西全没了 */
+  tree.setExpanded(settings.treeExpanded || []);
+  tree.setRoots(settings.folders || [], { expandRoots: false }).catch(() => {});
 }
 
 /* ---------------- 设置面板 ---------------- */
@@ -6327,8 +6338,22 @@ function bindEvents() {
           { label: tt('分割线'), action: () => commands.hr() },
         );
       }
+      /* 剪贴板三项：所见即所得里右键以前只有「全选」没有复制，想把一段话带走
+         还得自己记着 Ctrl+C。同族动作横排一行（lead「剪贴板」+ 剪切 / 复制 / 粘贴），
+         和「对齐」「列表」那些行同一种读法；竖排三行会把整张菜单撑过 480px 的高度上限。
+         动作走同一组 commands —— 菜单靠 mousedown preventDefault 保焦点，但浏览器原生
+         命令按当前选区干活，动手前先把打开菜单时存的选区还回去（wysMenuRange） */
+      const clip = (cmd) => () => {
+        if (wysMenuRange) { try { restoreRange(wysMenuRange); } catch { /* 节点换代了就别硬塞 */ } }
+        commands[cmd]();
+      };
       items.push(
         { sep: true },
+        { lead: tt('剪贴板'), row: [
+          { label: tt('剪切'), shortcut: 'Ctrl+X', action: clip('cut') },
+          { label: tt('复制'), shortcut: 'Ctrl+C', action: clip('copy') },
+          { label: tt('粘贴'), shortcut: 'Ctrl+V', action: clip('paste') },
+        ] },
         { label: tt('全选'), shortcut: 'Ctrl+A', action: () => document.execCommand('selectAll') },
         { label: tt('查找替换…'), shortcut: 'Ctrl+F', action: () => openFind() },
         { sep: true },

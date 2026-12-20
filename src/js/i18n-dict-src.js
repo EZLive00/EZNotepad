@@ -244,6 +244,7 @@ export const SRC = {
   '退出': ["Quit", "終了", "종료", "Quitter", "Beenden", "Salir", "Sair"],
   '重做': ["Redo", "やり直す", "다시 실행", "Rétablir", "Wiederholen", "Rehacer", "Refazer"],
   '重做 (Ctrl+Y)': ["Redo (Ctrl+Y)", "やり直す (Ctrl+Y)", "다시 실행 (Ctrl+Y)", "Rétablir (Ctrl+Y)", "Wiederholen (Strg+Y)", "Rehacer (Ctrl+Y)", "Refazer (Ctrl+Y)"],
+  '剪贴板': ["Clipboard", "クリップボード", "클립보드", "Presse-papiers", "Zwischenablage", "Portapapeles", "Área de transferência"],
   '剪切': ["Cut", "切り取り", "잘라내기", "Couper", "Ausschneiden", "Cortar", "Recortar"],
   '复制': ["Copy", "コピー", "복사", "Copier", "Kopieren", "Copiar", "Copiar"],
   '复制代码': ["Copy code", "コードをコピー", "코드 복사", "Copier le code", "Code kopieren", "Copiar código", "Copiar código"],

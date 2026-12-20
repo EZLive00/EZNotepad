@@ -625,28 +625,6 @@ body[data-nowrap] .cmp-tx {
 
 .cmp-rtip[hidden] { display: none; }
 
-/* ---------- 关窗守卫 ----------
-   改完直接关窗（Alt+F4、点右上角 ×）时改动会静默消失 —— 对比窗口是独立
-   窗口，用户不会想到「还没保存」。这条跟上限提示同一位置、同一语气：先说
-   发生了什么，再给三个出口。 */
-.cmp-confirm {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 12px 8px;
-  padding: 6px 8px 6px 10px;
-  background: var(--cmp-wash-2);
-  color: var(--fg);
-  font-size: var(--fs-1);
-  border-radius: var(--r-2);
-}
-
-.cmp-confirm[hidden] { display: none; }
-.cmp-confirm .cmp-ico { width: 14px; height: 14px; color: var(--cmp-red); flex: none; }
-.cmp-confirm-t { flex: 1; min-width: 0; line-height: 1.5; }
-.cmp-confirm .cmp-btn { flex: none; }
-
 /* ---------- 上限提示条 ----------
    文件太大 / 行数太多时停在正文上方说明原因，不静默失败。 */
 .cmp-warn {

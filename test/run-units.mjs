@@ -1964,6 +1964,30 @@ ok('--dk 不进文件（白名单不认它）', sanitizeSpanStyle('color:#ce2c31
   eq('大插入两侧公共行保留', ops.filter((o) => o.type === 'same').length, 2);
 }
 
+/* ---------- 2.2.15：右键剪贴板 / 文件树展开记忆 / 对比关窗不提示（源码级不变量） ---------- */
+{
+  const app = fs.readFileSync('src/js/app.js', 'utf8');
+  const ft = fs.readFileSync('src/js/filetree.js', 'utf8');
+  const st = fs.readFileSync('src/js/state.js', 'utf8');
+  const cmp = fs.readFileSync('src/js/compare.js', 'utf8');
+  const cmpHtml = fs.readFileSync('src/compare.html', 'utf8');
+  const cmpCss = fs.readFileSync('src/css/compare.css', 'utf8');
+  ok('所见即所得右键菜单有剪贴板一行（剪切 / 复制 / 粘贴，走 commands，先还原菜单保存的选区）',
+    /\{ lead: tt\('剪贴板'\), row: \[[\s\S]{0,300}\{ label: tt\('剪切'\), shortcut: 'Ctrl\+X', action: clip\('cut'\) \}[\s\S]{0,200}\{ label: tt\('复制'\), shortcut: 'Ctrl\+C', action: clip\('copy'\) \}[\s\S]{0,200}\{ label: tt\('粘贴'\), shortcut: 'Ctrl\+V', action: clip\('paste'\) \}/.test(app)
+      && /const clip = \(cmd\) => \(\) => \{[\s\S]{0,180}restoreRange\(wysMenuRange\)[\s\S]{0,80}commands\[cmd\]\(\)/.test(app));
+  ok('文件树展开状态存进设置；没有记录时整棵树默认折叠（根不再一律展开）',
+    /treeExpanded: \[\]/.test(st)
+      && /onExpandedChanged: \(paths\) => \{[\s\S]{0,120}settings\.treeExpanded = paths\.slice\(\);/.test(app)
+      && /tree\.setExpanded\(settings\.treeExpanded \|\| \[\]\);/.test(app)
+      && /tree\.setRoots\(settings\.folders \|\| \[\], \{ expandRoots: false \}\)/.test(app)
+      && /if \(expandRoots\) for \(const s of next\) this\.expanded\.add\(s\);/.test(ft));
+  ok('对比窗口关闭不提示保存（确认条 DOM / 样式 / onCloseRequested 守卫全部移除）',
+    !/onCloseRequested|forceClosing|dirtySides|showCloseConfirm|confirmSave/.test(cmp)
+      && !/cmp-confirm|id="confirm|confirmSave|confirmDrop/.test(cmpHtml)
+      && !/\.cmp-confirm/.test(cmpCss)
+      && /\$\('wclose'\)\.onclick = \(\) => w\.close\(\);/.test(cmp));
+}
+
 /* ---------- 汇总 ---------- */
 const fail = out.filter((r) => !r.ok);
 out.forEach((r) => {

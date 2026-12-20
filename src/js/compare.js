@@ -2624,69 +2624,12 @@ function onKey(e) {
   if (e.key === 'ArrowDown') { e.preventDefault(); flush(); moveVert(side, pos.line, 1, pos.col); return; }
 }
 
-/* ---------------- 关窗守卫 ----------------
- * 以前改完不保存就直接关窗，改动静默消失：对比窗口是独立窗口，用户按
- * Alt+F4 时不会想到「这里还有东西没存」。拦截点是 onCloseRequested，
- * 不是「点 × 的时候」—— 后者只管一个入口。 */
-let forceClosing = false;
-
-function dirtySides() {
-  return ['l', 'r'].filter((k) => S.sides[k].loaded && S.sides[k].dirty);
-}
-
-function showCloseConfirm() {
-  const dirty = dirtySides();
-  const files = dirty.filter((k) => S.sides[k].path).length;
-  $('confirmText').textContent = files
-    ? tt('{n} 个文件有未保存的改动，关闭后会丢失。', { n: files })
-    : tt('粘贴进来的文本改动还没保存，关闭后会丢失。');
-  /* 粘进来的文本没有磁盘目标，没有「保存」这条出路 —— 别给一个按了也没用的按钮 */
-  $('confirmSave').hidden = !files;
-  $('confirm').hidden = false;
-  document.addEventListener('keydown', onConfirmKey, true);
-  $('confirmCancel').focus();
-}
-
-/* 关窗确认条是模态的：Y 保存并关闭 / N 不保存 / Esc 取消。
-   键盘监听只在确认条显示期间挂在 document 的 capture 上，收起就摘 ——
-   挂在常驻的全局 keydown 里靠 hidden 判断，状态一旦没复位就会把正文的
-   Ctrl+A / Ctrl+Z / Alt+→ 一起吞掉（真机实测过一整批键盘断言集体变红）。 */
-function onConfirmKey(e) {
-  /* 监听的生命周期与确认条的显示状态解耦：即使某次收起没走到
-     hideCloseConfirm()，确认条已经隐藏时也绝不许碰正文的按键。 */
-  if ($('confirm').hidden) return;
-  e.preventDefault();
-  e.stopPropagation();
-  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
-  const k = (e.key || '').toLowerCase();
-  if (k === 'escape') cancelClose();
-  else if (k === 'y' && !$('confirmSave').hidden) void saveAndClose();
-  else if (k === 'n') dropAndClose();
-}
-
-function hideCloseConfirm() {
-  $('confirm').hidden = true;
-  document.removeEventListener('keydown', onConfirmKey, true);
-}
-
-/* 鼠标与 Y / N / Esc 共用同一组动作，不另写一份保存分支 */
-const cancelClose = () => hideCloseConfirm();
-const dropAndClose = () => { void closeForReal(); };
-async function saveAndClose() {
-  await save();
-  /* 还有没落盘的（保存失败、或者粘贴文本本来就没有目标文件）：留在原地，
-     别把确认条也收掉 —— 那条是用户唯一的出口。 */
-  if (dirtySides().length) return;
-  await closeForReal();
-}
-
-async function closeForReal() {
-  forceClosing = true;
-  hideCloseConfirm();
-  const w = (() => { try { return getCurrentWindow(); } catch { return null; } })();
-  if (!w) return;
-  try { await w.close(); } catch { forceClosing = false; }
-}
+/* ---------------- 关闭 ----------------
+ * 对比窗口里的改动只是临时草稿：关窗（× / Alt+F4 / 任务栏）时不提示保存、
+ * 直接忽略未保存的修改（2026-12-20 用户要求）。以前这里有一套顶部确认条
+ * （保存并关闭 / 不保存 / 取消）和关窗拦截守卫，已经整段移除；
+ * 想留下改动请在关窗前自己点「保存」。这条只管对比窗口自己的关闭，
+ * 主窗口退出时仍走主窗口那套未保存确认。 */
 
 /* ---------------- 保存 ---------------- */
 async function save() {
@@ -2778,24 +2721,9 @@ function bind() {
       syncFillBtn();
       be.setToolFill('compare', filled).catch(() => { filled = was; syncFillBtn(); });
     };
-    /* 关闭统一走 close()，由 onCloseRequested 判一次脏 —— 右上角 ×、Alt+F4、
-       任务栏关闭都从同一个口过，不靠「点按钮时才检查」。 */
+    /* 关闭直接关：对比窗口的改动只是临时草稿，不拦未保存内容（2026-12-20） */
     $('wclose').onclick = () => w.close();
-    if (typeof w.onCloseRequested === 'function') {
-      w.onCloseRequested((e) => {
-        if (forceClosing) return;                    // 已经确认过，放行
-        if (S.pending) { flush(); S.ver++; recompute(); }
-        if (!dirtySides().length) return;            // 没有未保存的东西，直接关
-        e.preventDefault();
-        showCloseConfirm();
-      }).catch(() => {});
-    }
   }
-
-  /* 三个出口与键盘共用关窗守卫段里那组模块级函数 */
-  $('confirmCancel').onclick = cancelClose;
-  $('confirmDrop').onclick = dropAndClose;
-  $('confirmSave').onclick = () => { void saveAndClose(); };
 
   $('slotL').onclick = pickSide('l');
   $('slotR').onclick = pickSide('r');

@@ -61,6 +61,7 @@ window.__deleted = [];
 window.__compared = [];
 window.__termDirs = [];       // 「在此处打开终端」传出去的目录
 window.__added = [];          // 「添加文件夹」被点了（真实场景里会弹系统对话框）
+window.__expanded = [];       // onExpandedChanged 每次收到的展开集合（最新在末尾）
 
 const be = {
   readDirShallow: async (p) => (fs[p] || []).map((e) => ({ ...e })),
@@ -121,6 +122,7 @@ const tree = new FileTree({
   confirm: async () => window.__confirm,
   onAddFolder: () => window.__added.push('add'),
   onRootsChanged: (roots) => { window.__roots = roots.slice(); },
+  onExpandedChanged: (paths) => { window.__expanded.push(paths.slice()); },
   onOpen: (p) => window.__opened.push(p),
   onRenamed: (a, b, isDir) => window.__renamed.push([a, b, !!isDir]),
   onDeleted: (p) => window.__deleted.push(p),

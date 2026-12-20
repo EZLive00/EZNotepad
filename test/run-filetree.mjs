@@ -334,6 +334,9 @@ try {
   ok('新加的根默认展开，两边的东西都在', multi.rows.includes('改名后.md') && multi.rows.includes('业务.md'), multi.rows.join(','));
   ok('根列表变了会通知外面存盘',
     JSON.stringify(multi.saved) === JSON.stringify(['C:/demo', 'C:/work']), JSON.stringify(multi.saved));
+  ok('新加的根展开状态也通知出去',
+    (await ev(`window.__expanded.slice(-1)[0] || []`)).includes('C:/work'),
+    JSON.stringify(await ev(`window.__expanded.slice(-1)[0] || []`)));
 
   /* ---- 项目卡：根行 + 展开的子项在同一张白色纸面上（2.2.9 改） ----
      以前白卡只包住根行、子项散在灰面上（用户报「项目展开后，白色背景区域应该包含
@@ -502,6 +505,9 @@ try {
   ok('移除根只留另一棵', afterRemove.roots === 1 && afterRemove.rows.includes('改名后.md'), JSON.stringify(afterRemove));
   ok('移除后根列表也同步出去',
     JSON.stringify(afterRemove.saved) === JSON.stringify(['C:/demo']), JSON.stringify(afterRemove.saved));
+  ok('移除根时它下面的展开状态一起剪掉并通知',
+    !(await ev(`window.__expanded.slice(-1)[0] || []`)).some((p) => p.startsWith('C:/work')),
+    JSON.stringify(await ev(`window.__expanded.slice(-1)[0] || []`)));
 
   // ---- 拖动移动 ----
   /* 拖动是 pointer 实现的：HTML5 拖放在 Windows 的 WebView2 里**一个事件都收不到**
@@ -601,6 +607,68 @@ try {
   ok('没有根时给「添加文件夹」按钮', emptyState.has && /添加文件夹/.test(emptyState.text), JSON.stringify(emptyState));
   await ev(`document.querySelector('.ft-empty-btn').click()`);
   ok('点它走的是加文件夹那条路', (await ev(`window.__added.length`)) > emptyState.added);
+
+  // ---- 展开状态持久化（2026-12-20）----
+  /* 程序重开时按上次记住的展开集合恢复；没有记录时整棵树全部折叠。
+     树是懒加载的：恢复只是先填集合，再由 setRoots → render 一层层重放 */
+  await ev(`window.__tree.setRoots([])`);
+  await new Promise((r) => setTimeout(r, 120));
+  await ev(`(async () => {
+    window.__expanded.length = 0;
+    window.__tree.setExpanded([]);
+    await window.__tree.setRoots(['C:/demo'], { expandRoots: false });
+    return 1;
+  })()`);
+  await new Promise((r) => setTimeout(r, 180));
+  const folded0 = await ev(`(() => ({
+    roots: [...document.querySelectorAll('.ft-root')].map(r => ({ name: r.querySelector('.ft-name').textContent, open: r.classList.contains('open') })),
+    rows: document.querySelectorAll('.ft-row').length,
+    log: window.__expanded.length,
+  }))()`);
+  ok('没有记住的展开状态时：根行在，但整棵树折叠（一行子项都不露）',
+    folded0.roots.length === 1 && folded0.roots[0].name === 'demo' && folded0.roots[0].open === false && folded0.rows === 0,
+    JSON.stringify(folded0));
+  ok('按折叠态恢复本身不算「状态变了」，不触发保存', folded0.log === 0, String(folded0.log));
+
+  await ev(`(async () => {
+    window.__tree.setExpanded(['C:/demo', 'C:/demo/assets']);
+    await window.__tree.setRoots(['C:/demo'], { expandRoots: false });
+    return 1;
+  })()`);
+  await new Promise((r) => setTimeout(r, 240));
+  const restored = await rows();
+  ok('记住的根和目录重开后照原样展开，更深一层不越权',
+    restored.includes('assets') && restored.includes('a.png') && restored.includes('deep') && !restored.includes('deep.md'),
+    restored.join(','));
+
+  await ev(`(() => {
+    const r = [...document.querySelectorAll('.ft-row.dir')].find(x => x.querySelector('.ft-name').textContent === 'deep');
+    if (r) r.click();
+    return 1;
+  })()`);
+  await new Promise((r) => setTimeout(r, 300));
+  const expLog = await ev(`window.__expanded.slice()`);
+  const lastExp = expLog[expLog.length - 1] || [];
+  ok('点开目录后把新的展开集合通知出去（根 / 子目录 / 更深一层都在）',
+    expLog.length > 0 && lastExp.includes('C:/demo') && lastExp.includes('C:/demo/assets') && lastExp.includes('C:/demo/assets/deep'),
+    JSON.stringify(lastExp));
+  const expCount = expLog.length;
+  await ev(`window.__tree.render()`);
+  await new Promise((r) => setTimeout(r, 240));
+  ok('重画时重放已开目录不会反复通知同一份状态', (await ev(`window.__expanded.length`)) === expCount,
+    `${expCount} → ${await ev(`window.__expanded.length`)}`);
+  ok('重画之后展开的层级还在', (await rows()).includes('deep.md'), (await rows()).join(','));
+
+  await ev(`(() => {
+    const r = [...document.querySelectorAll('.ft-row.dir')].find(x => x.querySelector('.ft-name').textContent === 'deep');
+    if (r) r.click();
+    return 1;
+  })()`);
+  await new Promise((r) => setTimeout(r, 300));
+  const afterCloseExp = await ev(`window.__expanded.slice(-1)[0] || []`);
+  ok('收起目录后从集合里摘掉并通知',
+    !afterCloseExp.includes('C:/demo/assets/deep') && afterCloseExp.includes('C:/demo/assets'),
+    JSON.stringify(afterCloseExp));
 } catch (e) {
   ok('执行完成', false, e.message);
 } finally {

@@ -418,14 +418,8 @@ try {
     await sleep(1600);
     if (cmp) cmp.close();
     cmp = await connect((await compareTarget()).webSocketDebuggerUrl);
-    /* openCompare 复用同一个窗口：上一轮留下的脏数据会让关窗守卫把确认条
-       弹出来，而确认条是模态的，会把后面每一条键盘用例都吞掉。每次连上先
-       按「取消」收掉，别把这份状态留给下一段。 */
-    await cmp.ev(`(() => {
-      const c = document.getElementById('confirm');
-      if (c && !c.hidden) document.getElementById('confirmCancel').click();
-      return 1;
-    })()`);
+    /* openCompare 复用同一个窗口：上一轮留下的脏数据不会拦关窗（关闭不再提示），
+       这里不再需要收确认条 */
     await setFold(fold);
   };
 
@@ -1543,90 +1537,37 @@ try {
     kp2[1] === '乙' && kp2[3] === '丁' && /一致/.test(statSel), `${JSON.stringify(kp2)} ${statSel}`);
   ok('没有差异时中间的箭头整组隐藏', (await gut()).shown === false);
 
-  /* ---------- 18. 改完不保存关窗，要拦一下 ----------
-     对比窗口是独立窗口：Alt+F4 或点 × 直接关，改动静默消失，没有任何提示。
-     拦截点是 onCloseRequested，所以三条关窗路径都从同一个口过。 */
+  /* ---------- 18. 改完不保存关窗：不提示、直接关 ----------
+     对比窗口是独立窗口，里面的改动只是临时草稿；2026-12-20 起关闭时不再弹
+     「保存并关闭 / 不保存 / 取消」确认条，直接忽略未保存的修改。三条关窗路径
+     （× / Alt+F4 / 任务栏）同样不拦 —— onCloseRequested 守卫与确认条 DOM 都已移除。 */
   const alive = async () => !!(await targets()).find((t) => /compare\.html/.test(t.url));
   await openPair(p('edit-a.txt'), p('edit-a2.txt'));
   await enterEdit();
   await clickRow('l', 0);
   await cmp.send('Input.insertText', { text: 'Z' });
   await sleep(500);
+  const hasConfirm = await cmp.ev(`!!document.getElementById('confirm')`);
+  ok('对比窗口里不再有关窗确认条（DOM 已移除）', hasConfirm === false);
   await cmp.ev(`document.getElementById('wclose').click()`);
-  await sleep(900);
-  const guard = await cmp.ev(`({
-    alive: !!document.getElementById('rowsL'),
-    shown: !document.getElementById('confirm').hidden,
-    text: document.getElementById('confirmText').textContent,
-    canSave: !document.getElementById('confirmSave').hidden,
-  })`).catch(() => ({ alive: false }));
-  ok('有未保存改动时点关闭会被拦下',
-    guard.alive && guard.shown && guard.canSave, JSON.stringify(guard));
+  await sleep(1000);
+  ok('有未保存改动时点关闭：不拦，直接关掉', !(await alive()));
+  const onDiskDrop = fs.readFileSync(p('edit-a.txt'), 'utf8');
+  ok('直接关闭不会偷偷写盘（未保存的改动被忽略）', !onDiskDrop.includes('Z'), onDiskDrop.split('\n')[0] || '');
 
-  await cmp.ev(`document.getElementById('confirmDrop').click()`);
-  await sleep(900);
-  ok('点「不保存」才真的关掉', !(await alive()));
-
-  /* 保存并关闭：改动要真的落到磁盘上，不是「窗口关了就算存了」 */
+  /* 保存按钮仍然能把改动落盘：关窗不提示不等于保存功能没了 */
   await openPair(p('edit-a.txt'), p('edit-a2.txt'));
   await enterEdit();
   await clickRow('l', 1);
   await cmp.send('Input.insertText', { text: 'Q' });
   await sleep(500);
+  await cmp.ev(`document.getElementById('save').click()`);
+  await sleep(1200);
+  const onDiskSave = fs.readFileSync(p('edit-a.txt'), 'utf8');
+  ok('点「保存」仍把改动写回磁盘', onDiskSave.includes('Q'), onDiskSave.split('\n')[1] || '');
   await cmp.ev(`document.getElementById('wclose').click()`);
-  await sleep(700);
-  const canSave = await cmp.ev(`!document.getElementById('confirmSave').hidden`).catch(() => false);
-  ok('关窗确认条给出「保存并关闭」', canSave === true);
-  await cmp.ev(`document.getElementById('confirmSave').click()`);
-  await sleep(1400);
-  ok('「保存并关闭」把窗口关掉', !(await alive()));
-  const onDisk = fs.readFileSync(p('edit-a.txt'), 'utf8');
-  ok('「保存并关闭」把改动写回了磁盘', onDisk.includes('Q'), onDisk.split('\n')[1] || '');
-
-  /* ---------- 18b. 关窗确认条的 Y / N / Esc（真实按键） ----------
-     确认条是独立窗口自己的 DOM，不走主窗口 dialog()，键盘分支得单独验。 */
-  {
-    const cmpKey = async (key, code, vk) => {
-      const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
-      await cmp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
-      await cmp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-      await sleep(340);
-    };
-    await openPair(p('edit-a.txt'), p('edit-a2.txt'));
-    await enterEdit();
-    await clickRow('l', 0);
-    await cmp.send('Input.insertText', { text: 'K' });
-    await sleep(500);
-    await cmp.ev(`document.getElementById('wclose').click()`);
-    await sleep(900);
-    const caps = await cmp.ev(`['confirmCancel','confirmDrop','confirmSave'].map(id => document.getElementById(id).dataset.key)`);
-    ok('对比窗口确认条三个按钮带 Esc / N / Y 键帽', caps.join(',') === 'Esc,N,Y', JSON.stringify(caps));
-
-    await cmpKey('Escape', 'Escape', 27);
-    const afterEsc = await cmp.ev(`({ shown: !document.getElementById('confirm').hidden, alive: !!document.getElementById('rowsL') })`)
-      .catch(() => ({ shown: true, alive: false }));
-    ok('对比窗口 Esc 取消关窗：确认条收起而窗口还在',
-      !afterEsc.shown && afterEsc.alive, JSON.stringify(afterEsc));
-
-    await cmp.ev(`document.getElementById('wclose').click()`);
-    await sleep(700);
-    await cmpKey('n', 'KeyN', 78);
-    await sleep(900);
-    ok('对比窗口 N 不保存，窗口真的关掉', !(await alive()));
-
-    await openPair(p('edit-a.txt'), p('edit-a2.txt'));
-    await enterEdit();
-    await clickRow('l', 1);
-    await cmp.send('Input.insertText', { text: 'H' });
-    await sleep(500);
-    await cmp.ev(`document.getElementById('wclose').click()`);
-    await sleep(800);
-    await cmpKey('y', 'KeyY', 89);
-    await sleep(1400);
-    ok('对比窗口 Y 保存并关闭窗口', !(await alive()));
-    const diskY = fs.readFileSync(p('edit-a.txt'), 'utf8');
-    ok('对比窗口 Y 把改动写回了磁盘', diskY.includes('H'), diskY.split('\n')[1] || '');
-  }
+  await sleep(900);
+  ok('保存后关窗照常关掉', !(await alive()));
   /* ---------- 19. 窗口落在主程序那一块屏上 ----------
      以前铺满用的是 SPI_GETWORKAREA，那个 API 只认主屏：主程序在副屏时，
      对比窗口照样开在主屏，拖到副屏再点最大化又被打回主屏。
