@@ -2705,8 +2705,11 @@ body[data-theme="dark"] .ctx-seg .ctx-pill.on:hover:not(:disabled) {
    ⛔ 表格块（.w-table）必须排除：它铺满一整块（min-width: 100%），
    这层淡底一上就是「整张表发灰」，看着像被禁用/被选中。表格的指向感
    由单元格自己的 1px 描边给（见下面「表格：编辑态」那一组）。
-   ⛔ 别改成只给 td/th 加透明底去压 —— 那压不住块本身的 background。 */
-.wysiwyg .w-block:hover:not(.w-table) { background: color-mix(in srgb, var(--fg) 4%, transparent); border-radius: 4px; }
+   ⛔ 别改成只给 td/th 加透明底去压 —— 那压不住块本身的 background。
+   ⛔ 引用块（.w-bq）也必须排除：引用/提示块是整组悬停（同组所有行一起亮，见下面
+   data-bq-hover 那条）。只留这一条 :hover 的话鼠标下面那行被铺成透明灰、其余行
+   不变，多行引用看着被切开；提示块还会被透明灰盖掉四色底。 */
+.wysiwyg .w-block:hover:not(.w-table):not(.w-bq) { background: color-mix(in srgb, var(--fg) 4%, transparent); border-radius: 4px; }
 .wysiwyg.cv-auto .w-block {
   content-visibility: auto;
   contain-intrinsic-size: auto 28px;
@@ -3053,6 +3056,15 @@ body[data-theme="dark"] .wysiwyg .w-text span[style*="--dk"] { color: var(--dk) 
 .wysiwyg .w-bq[data-callout="warning"], .wysiwyg .w-bq[data-co-follow="warning"] { --co-c: var(--co-warn);   --co-bg: var(--co-warn-bg); }
 .wysiwyg .w-bq[data-callout="danger"],  .wysiwyg .w-bq[data-co-follow="danger"]  { --co-c: var(--co-danger); --co-bg: var(--co-danger-bg); }
 .wysiwyg .w-bq[data-callout="success"], .wysiwyg .w-bq[data-co-follow="success"] { --co-c: var(--co-ok);     --co-bg: var(--co-ok-bg); }
+/* 引用 / 提示块整组悬停：JS（hoverBqGroup）给同组所有行一起打 data-bq-hover，
+   组内任一行被指向 = 整个框一起变色。底色仍在各自的底上叠（普通引用 = 纸面坑
+   --bg-soft，提示块 = 四色 --co-bg），只加 4% 前景色 —— 不是盖一层不含底色的
+   透明灰（那会把提示块的彩色行染灰，与同框其它行割裂）。
+   权重与 [data-callout] 同档、写在它后面，才压得住提示块底色；
+   块选中态 .w-block.w-sel 在本条后面，选中色仍优先。 */
+.wysiwyg .w-bq[data-bq-hover] {
+  background: color-mix(in srgb, var(--fg) 4%, var(--co-bg, var(--bg-soft)));
+}
 .wysiwyg .w-co-head {
   display: flex; align-items: center; gap: 6px;
   font-weight: 600; font-size: var(--fs-1); color: var(--co-c, var(--accent));

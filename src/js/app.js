@@ -4717,7 +4717,7 @@ const commands = {
      就退成段落了。普通引用上再点一次仍然是取消（保持原来的开关手感） */
   plainQuote: () => wysCmd((w) => {
     const b = w.currentBlock();
-    if (b && b.dataset.type === 'bq' && b.dataset.callout) { w.clearCallout(b); return; }
+    if (b && b.dataset.type === 'bq' && w.calloutHeadOf(b)) { w.clearCallout(b); return; }
     w.insertBlock('quote');
   }),
   calloutInfo: () => wysCmd((w) => w.setCallout('info')),
@@ -4872,12 +4872,14 @@ const headingLevel = () => {
 const noTable = () => !inTable();
 
 /** 光标所在块的引用类型：''=普通引用，'info' 等=提示块；不是引用块返回 null。
-    右键菜单的引用药丸拿它点亮当前值 */
+    右键菜单的引用药丸拿它点亮当前值。引用整组是一个逻辑块：光标落在续行上，
+    照样报它所在组那个提示块头的类型 */
 const bqCallout = () => {
   if (!canWys()) return null;
   const b = wys.currentBlock();
   if (!b || b.dataset.type !== 'bq') return null;
-  return b.dataset.callout || '';
+  const head = wys.calloutHeadOf(b);
+  return head ? head.dataset.callout || '' : '';
 };
 
 /** 光标所在表格列的当前对齐方式：'' | 'left' | 'center' | 'right'；不在表格里返回 null。

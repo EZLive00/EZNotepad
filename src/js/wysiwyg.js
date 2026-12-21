@@ -798,6 +798,7 @@ export function parseMarkdown(md) {
     for (let m = k + 1; m < kids.length; m++) {
       const s = kids[m];
       if (!s.dataset || s.dataset.type !== 'bq' || s.dataset.callout) break;
+      if (s.dataset.bqStart) break;   // 空行断出的独立引用自成一框，不继承上面的提示块色
       s.dataset.coFollow = el.dataset.callout;
     }
   }
@@ -1296,6 +1297,7 @@ function parseRecords(md) {
   for (const r of recs) {
     if (r.type !== 'bq') { co = ''; continue; }
     if (r.callout) { co = r.callout; continue; }
+    if (r.bqStart) { co = ''; continue; }   // 空行断出的独立引用不继承提示块色
     if (co) r.coFollow = co;
   }
   return recs;
@@ -1651,6 +1653,10 @@ export class WysiwygEditor {
        恒为 0，拿不到连击次数；mousedown 才有。 */
     root.addEventListener('mousedown', (e) => this.handleTriplePick(e));
     root.addEventListener('pointermove', (e) => this.hoverImgCorner(e));
+    /* 引用组整组悬停：组内任一行被指向，同组所有行一起点亮（见 hoverBqGroup）。
+       CSS :hover 只能命中鼠标下那一行，引用/提示块的整组反馈必须靠 JS 打标 */
+    this._bqHoverEls = [];
+    root.addEventListener('pointermove', (e) => this.hoverBqGroup(e));
     // 块尾插入指示线：鼠标移到最后一个块下方的空白处时出现，点击插入一行。
     // 线挂在滚动容器（root 父层，自带 position:relative）上 —— 不能挂进 root，
     // 块遍历/序列化都假定 root 的孩子全是 .w-block
@@ -1671,7 +1677,7 @@ export class WysiwygEditor {
     this.gapHint.append(hintLine, hintLabel);
     (root.parentElement || root).appendChild(this.gapHint);
     root.addEventListener('pointermove', (e) => this.hoverInsertLine(e));
-    root.addEventListener('mouseleave', () => this.hideInsertLine());
+    root.addEventListener('mouseleave', () => { this.hideInsertLine(); this.hoverBqGroup(null); });
     root.addEventListener('dragstart', (e) => {
       // 图片别被浏览器原生拖走（拖出去会变成「把图拖到别的程序」），
       // 右下角改宽用的是自己的指针逻辑
@@ -3472,6 +3478,9 @@ export class WysiwygEditor {
       const title = tail.toString().replace(/\u200b/g, '').trim();
       const nb = mkQuote('', +block.dataset.indent || 0, normalizeCallout(m[1]), title);
       block.replaceWith(nb);
+      /* 提示块要整组同色：本行升级成提示块之后，同组下面的普通引用行
+         一并染成续行色（与 parseMarkdown 尾部那段的规则一致） */
+      this.markCoFollow(nb, nb.dataset.callout);
       this.placeCaretStart(nb);
       this.hCoalesce = false;
       this.flush();
@@ -3515,6 +3524,10 @@ export class WysiwygEditor {
       if (nb.dataset.type === 'bq') {
         const pb = nb.previousElementSibling;
         if (pb && pb.dataset && pb.dataset.type === 'bq') nb.dataset.bqStart = '1';
+        /* 反过来：在引用**上方**一行敲出来的引用，下面的引用自己不打标就会被
+           当成这条的续行，两条并成一框（存盘也并段）。引用组两边都要断开 */
+        const nx = nb.nextElementSibling;
+        if (nx && nx.dataset && nx.dataset.type === 'bq' && !nx.dataset.bqStart) nx.dataset.bqStart = '1';
       }
       this.placeCaretStart(nb);
       this.hCoalesce = false;
@@ -4758,22 +4771,32 @@ export class WysiwygEditor {
     this.placeCaretEnd(block);
   }
 
-  /** 当前块改成指定类型的提示块；已是该类型则退回普通引用，普通引用则原地升级 */
+  /** 光标所在引用组里顶着 [!x] 头的那一行；不是提示块组返回 null */
+  calloutHeadOf(block) {
+    if (!block || block.dataset.type !== 'bq') return null;
+    if (block.dataset.callout) return block;
+    const g = this.bqGroupOf(block);
+    for (const b of g) if (b.dataset.callout) return b;
+    return null;
+  }
+
+  /** 当前块改成指定类型的提示块；已是该类型则退回普通引用，普通引用则原地升级。
+      引用整组是一个逻辑块：光标落在续行上也按整组换算（提示块头永远落在组首） */
   setCallout(type) {
-    const block = this.currentBlock();
-    if (!block) return;
-    if (block.dataset.type === 'bq') {
+    const cur = this.currentBlock();
+    if (!cur) return;
+    if (cur.dataset.type === 'bq') {
+      const block = this.calloutHeadOf(cur) || this.bqGroupOf(cur)[0] || cur;
       if (block.dataset.callout === type) { this.clearCallout(block); return; }
       const title = block.dataset.calloutTitle || '';
-      const prevCo = block.dataset.callout || '';
       block.dataset.callout = type;
       const old = block.querySelector('.w-co-head');
       const head = mkCalloutHead(type, title);
       if (old) old.replaceWith(head);
       else block.insertBefore(head, block.firstChild);
       if (title) block.dataset.calloutTitle = title;
-      /* 续行跟着换色：否则改了类型，下面的正文还染着旧色 */
-      if (prevCo) this.eachCoFollow(block, prevCo, type);
+      /* 续行跟着换色 / 一起上色：提示块整组同色，改类型和普通引用升级都走这里 */
+      this.markCoFollow(block, type);
       this.hCoalesce = false;
       this.flush();
       this.placeCaretEnd(block);
@@ -4783,11 +4806,13 @@ export class WysiwygEditor {
     this.convertBlock('bq', { callout: type });
   }
 
-  /** 遍历紧跟在 block 之后、属于同一个提示块的续行；to 为空表示摘掉染色 */
-  eachCoFollow(block, co, to) {
+  /** 给紧跟在提示块头行后、同组（未打 bqStart）的普通引用行染续行色；
+      co 为空表示摘掉染色。遇到非引用 / 下一组 / 另一个提示块头就停，
+      与 parseMarkdown 尾部、parseRecords 的 coFollow 判据一致。 */
+  markCoFollow(block, co) {
     let n = block.nextElementSibling;
-    while (n && n.dataset && n.dataset.type === 'bq' && n.dataset.coFollow === co) {
-      if (to) n.dataset.coFollow = to;
+    while (n && n.dataset && n.dataset.type === 'bq' && !n.dataset.bqStart && !n.dataset.callout) {
+      if (co) n.dataset.coFollow = co;
       else delete n.dataset.coFollow;
       n = n.nextElementSibling;
     }
@@ -4795,14 +4820,16 @@ export class WysiwygEditor {
 
   /** 取消提示块样式，退回普通引用 —— 引用本身留着（右键「普通」走这条） */
   clearCallout(block = this.currentBlock()) {
-    if (!block || block.dataset.type !== 'bq' || !block.dataset.callout) return;
-    const co = block.dataset.callout;
+    if (!block) return;
+    /* 光标在提示块正文行（续行）上时，要摘的是它所在组的那个提示块头 */
+    block = this.calloutHeadOf(block) || block;
+    if (block.dataset.type !== 'bq' || !block.dataset.callout) return;
     const title = block.dataset.calloutTitle || '';
     const body = inlineToMd(textEl(block));
     delete block.dataset.callout;
     delete block.dataset.calloutTitle;
     block.querySelector('.w-co-head')?.remove();
-    this.eachCoFollow(block, co, '');
+    this.markCoFollow(block, '');
     /* 标题文字原来只存在 data-callout-title 里：摘掉提示块得把它放回正文，
        否则用户写的标题凭空消失。标题与正文并存时按两行引用留下 */
     const parts = [title, body].filter((s) => s && s.trim());
@@ -5815,7 +5842,14 @@ export class WysiwygEditor {
       return;
     }
     if (type === 'quote') {
-      if (block && block.dataset.type === 'bq') { this.toParagraph(block, null); return; }  // 再点一次取消
+      if (block && block.dataset.type === 'bq') {
+        /* 引用整组是一个逻辑块：取消引用也要整组退回正文（不能只把光标那一行
+           变成段落、留下半截引用）；提示块则只是摘样式、引用保留 */
+        const head = this.bqGroupOf(block)[0];
+        if (head.dataset.callout) this.clearCallout(head);
+        else this.convertBlock('p');
+        return;
+      }
       this.convertBlock('bq');
       return;
     }
@@ -6499,6 +6533,26 @@ export class WysiwygEditor {
     const corner = r.right - e.clientX < 14 && r.bottom - e.clientY < 14;
     img.style.cursor = corner ? 'nwse-resize' : '';
     this.hoverImg = corner ? img : null;
+  }
+
+  /** 引用组整组悬停：指向组内任一行，同组所有行一起打 data-bq-hover。
+      不能只靠 CSS :hover —— 那只能命中鼠标下面那一行，多行引用只亮一行像被切开；
+      提示块更糟：被悬停的彩色行单独盖成灰底，和同框其它行割裂（2.2.16）。
+      同组每行都已在点亮集中时直接返回，组内来回移动不重复扫 bqGroupOf。 */
+  hoverBqGroup(e) {
+    const on = this._bqHoverEls || [];
+    let hit = null;
+    if (e) {
+      const el = e.target && e.target.closest ? e.target.closest('.w-block') : null;
+      if (el && el.dataset.type === 'bq' && this.root.contains(el)) hit = el;
+    }
+    if (hit && hit.dataset.bqHover === '1') return;
+    if (!hit && !on.length) return;
+    for (const b of on) delete b.dataset.bqHover;
+    if (!hit) { this._bqHoverEls = []; return; }
+    const group = this.bqGroupOf(hit);
+    for (const b of group) b.dataset.bqHover = '1';
+    this._bqHoverEls = group;
   }
 
   /* ---------------- 粘贴 / 点击 ---------------- */

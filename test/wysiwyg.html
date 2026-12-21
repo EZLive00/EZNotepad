@@ -408,6 +408,41 @@ window.__run = () => {
   has('敲 "> " 转引用打 bqStart', root.querySelectorAll('.w-bq')[1].dataset.bqStart === '1');
   eq('敲出的独立引用往返', T.out(), '> 已有\n\n> 新段');
 
+  // 7d. 引用**上方**一行敲 "> "：新引用独立成块，不与下方已有引用并框/并段
+  T.reset('新段\n\n> 已有');
+  T.caret(0, 0);
+  T.type('> ');
+  has('上方敲 "> " 转引用：下方引用打 bqStart',
+    root.querySelectorAll('.w-bq')[1].dataset.bqStart === '1');
+  eq('上方敲出的引用不与下方引用并框', T.out(), '> 新段\n\n> 已有');
+
+  // 同一条规则对提示块生效（[!info] + 空格）
+  T.reset('新段\n\n> 已有');
+  T.caret(0, 0);
+  T.type('[!info] ');
+  has('上方敲 "[!info] " 转提示块：下方引用打 bqStart',
+    root.querySelectorAll('.w-bq')[1].dataset.bqStart === '1');
+  eq('上方敲出的提示块不与下方引用并框', T.out(), '> [!info]\n> 新段\n\n> 已有');
+
+  // 7e. 引用组整组悬停：指向组内任一行，同组所有行一起点亮（不是只亮当前行）
+  T.reset('> 甲\n> 乙\n> 丙\n\n> 另一组');
+  {
+    const qs = [...root.querySelectorAll('.w-bq')];
+    qs[1].dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+    has('悬停组内一行 → 整组都点亮、另一组不亮',
+      qs.slice(0, 3).every((b) => b.dataset.bqHover === '1') && !qs[3].dataset.bqHover);
+    qs[3].dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+    has('移到另一组 → 旧组熄掉、新组点亮',
+      qs.slice(0, 3).every((b) => !b.dataset.bqHover) && qs[3].dataset.bqHover === '1');
+    root.dispatchEvent(new MouseEvent('mouseleave'));
+    has('鼠标离开编辑区 → 整组熄掉', !qs[3].dataset.bqHover);
+  }
+  // 取消引用也整组一起退回正文（不能留下半截引用）
+  T.reset('> 第一行\n> 第二行');
+  ed.restoreCaret({ blockIndex: 1, offset: 1 });
+  ed.insertBlock('quote');
+  eq('取消引用：整组一起退回正文', T.blocks().join(','), 'p=第一行,p=第二行');
+
   // 8. 表格
   T.reset('');
   ed.insertTable(3, 3);
@@ -1335,6 +1370,35 @@ window.__run = () => {
   T.caret(2, 0);
   T.key('Backspace');
   eq('提示块续行行首退格并行', T.out(), '> [!info] 标题\n> 正文续');
+
+  // 19d2. 引用组升级提示块 = 整组同色；续行上切换/取消也作用到整组
+  T.reset('> 标题行\n> 续行');
+  T.caret(0, 0);
+  T.type('[!info] ');
+  eq('行内敲 [!info] 升级提示块：同组续行跟着染色',
+    root.querySelectorAll('.w-bq')[1].dataset.coFollow || '', 'info');
+  eq('升级后的提示块往返', T.out(), '> [!info] 标题行\n> 续行');
+
+  T.reset('> 甲\n> 乙');
+  ed.restoreCaret({ blockIndex: 1, offset: 1 });
+  ed.setCallout('warning');
+  has('续行上切换提示块：头落在组首、同组一起变色',
+    root.querySelectorAll('.w-bq')[0].dataset.callout === 'warning'
+      && root.querySelectorAll('.w-bq')[1].dataset.coFollow === 'warning');
+  eq('整组提示块往返', T.out(), '> [!warning]\n> 甲\n> 乙');
+  ed.restoreCaret({ blockIndex: 1, offset: 0 });
+  ed.clearCallout();
+  has('续行上取消提示块：整组退回普通引用',
+    !root.querySelector('[data-callout]') && !root.querySelector('[data-co-follow]'));
+  eq('取消提示块后往返', T.out(), '> 甲\n> 乙');
+
+  // 空行断出的独立引用不继承上面提示块的颜色（组间不串色）
+  T.reset('> [!info] 提示\n> 续行\n\n> 独立引用');
+  {
+    const qs = root.querySelectorAll('.w-bq');
+    has('独立引用不继承提示块染色', qs[2].dataset.bqStart === '1' && !qs[2].dataset.coFollow);
+  }
+  eq('提示块 + 独立引用往返不变', T.out(), '> [!info] 提示\n> 续行\n\n> 独立引用');
 
   // 19e. 表格末格末尾 ↓ 出表
   T.reset('| a | b |\n|---|---|\n| 1 | 2 |');

@@ -1308,8 +1308,15 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
 {
   const css = fs.readFileSync('src/styles.css', 'utf8');
   const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
-  ok('整块悬停淡底排除表格（表格铺满一整块，一染就是整张表发灰）',
-    /\.wysiwyg \.w-block:hover:not\(\.w-table\)\s*\{[^}]*color-mix/.test(strip(css)));
+  const wys = fs.readFileSync('src/js/wysiwyg.js', 'utf8');
+  ok('整块悬停淡底排除表格与引用块（表格一染整张发灰；引用走整组悬停）',
+    /\.wysiwyg \.w-block:hover:not\(\.w-table\):not\(\.w-bq\)\s*\{[^}]*color-mix/.test(strip(css)));
+  /* 引用/提示块整组悬停：JS 给同组所有行打 data-bq-hover，底色叠在本色上
+     （提示块保持四色 —— 不能再盖一层不含底色的透明灰，也不靠单行 :hover） */
+  ok('引用组悬停底色叠在本色上（普通引用用 --bg-soft，提示块保持四色）',
+    /\.wysiwyg \.w-bq\[data-bq-hover\]\s*\{[^}]*color-mix\(in srgb, var\(--fg\) 4%, var\(--co-bg, var\(--bg-soft\)\)\)/.test(strip(css))
+      && !/\.wysiwyg \.w-bq:hover\s*\{/.test(strip(css))
+      && /hoverBqGroup\(e\)/.test(wys) && /dataset\.bqHover = '1'/.test(wys));
   ok('表格行悬停不再整行铺灰',
     !/\.w-table tbody tr:hover td\s*\{/.test(strip(css)));
   const cellHover = (/\.w-table td:hover,\s*\.wysiwyg \.w-table th:hover\s*\{([^}]*)\}/.exec(css) || [])[1] || '';
@@ -1318,7 +1325,6 @@ ok('语言表：新建类型够多', newDocTypes().length >= 24);
       && !/background/.test(strip(cellHover)));
   /* ⛔ td 没有 tabindex，焦点永远在 root 上 —— `td:focus` 是从不命中的死规则。
      当前格改由 syncCellRing() 打 .w-cell-on，样式跟着走。 */
-  const wys = fs.readFileSync('src/js/wysiwyg.js', 'utf8');
   ok('当前格靠 class 画强调色描边，不再指望 td:focus',
     /\.wysiwyg \.w-table td\.w-cell-on[\s\S]{0,60}box-shadow:\s*inset 0 0 0 1\.5px var\(--accent\)/.test(strip(css))
       && !/\.w-table td:focus/.test(strip(css))
