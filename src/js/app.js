@@ -12,7 +12,7 @@ import { splitFrontmatter, parseFrontmatter, allTags } from './frontmatter.js';
 import { propsHtml } from './propbar.js';
 import { WysiwygEditor, relabelCallouts, canAlignBlock } from './wysiwyg.js';
 import { PlainEditor } from './editor/plain-editor.js';
-import { toast, dialog, confirmBox, contextMenu } from './ui.js';
+import { toast, dialog, confirmBox, contextMenu, closeContextMenu } from './ui.js';
 import { MergeWizard } from './mergewizard.js';
 import { showShortcuts } from './shortcuts.js';
 import { exportPdf, exportPdfTo } from './pdf.js';
@@ -230,6 +230,7 @@ const wys = new WysiwygEditor(el.wysiwyg, {
     }
   },
   onPasteImage: (file) => insertImageFromFile(file),
+  onImagePreview: (img) => { wys.hideImgBox(); openImageLightbox(img.currentSrc || img.src, img.alt || ''); },
   openLink: (href) => openExternal(href),
 });
 
@@ -1158,7 +1159,7 @@ function setMode(mode, opt = {}) {
   }
   // 手柄只属于所见即所得：切到编辑/预览就收起来
   if (mode === 'wysiwyg') { anchorBlock = null; refreshHandle(); }
-  else { closeBlockMenu(); hideHandle(); }
+  else { closeBlockMenu(); hideHandle(); wys.hideImgBox(); }
   syncPropBar();
 }
 
@@ -3476,6 +3477,53 @@ function imageAlign(align) {
   });
 }
 
+/* ---------------- 图片放大预览（灯箱） ----------------
+   所见即所得 / 预览里双击图片弹出，铺满窗口看大图；点任意处、× 或 Esc 关闭。
+   不是「用系统程序打开」—— 只想看清一张图时不该等外部看图器启动。 */
+let imgLightbox = null;
+function closeImageLightbox() {
+  if (!imgLightbox) return;
+  window.removeEventListener('keydown', imgLightbox.onKey, true);
+  imgLightbox.el.remove();
+  imgLightbox = null;
+}
+
+function openImageLightbox(src, alt = '') {
+  if (!src) return;
+  closeImageLightbox();
+  const box = document.createElement('div');
+  box.className = 'img-lb';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-label', alt || tt('图片'));
+  box.title = tt('关闭');
+  const img = document.createElement('img');
+  img.className = 'img-lb-img';
+  img.src = src;
+  img.alt = alt;
+  img.draggable = false;
+  const x = document.createElement('button');
+  x.type = 'button';
+  x.className = 'img-lb-x';
+  x.title = tt('关闭');
+  x.setAttribute('aria-label', tt('关闭'));
+  x.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-x" /></svg>';
+  box.append(img, x);
+  const onKey = (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeImageLightbox();
+  };
+  box.addEventListener('click', (e) => {
+    e.preventDefault();
+    closeImageLightbox();
+  });
+  window.addEventListener('keydown', onKey, true);
+  document.body.appendChild(box);
+  imgLightbox = { el: box, onKey };
+}
+
 /** 表格列对齐 */
 function alignColumn(w, align) {
   if (!w.isInTable()) { toast(tt('请先把光标放进表格')); return; }
@@ -4243,8 +4291,19 @@ function closeFind() {
   if (!hadFocus) return;
   const t = activeTab();
   if (!t) return;
-  if (t.mode === 'wysiwyg') el.wysiwyg.focus();
-  else if (viewKindOf(t) === 'editor') plain.focus();
+  /* 关查找条时焦点还给正文，但不能让这次 focus 把编辑区滚回顶部：
+     查找刚滚到命中处，focus 会把光标（还留在原处）重新滚进视野 ——
+     表现就是「一关搜索框页面跳回开头」。preventScroll 之外再兜一手
+     scrollTop（个别宿主仍会同步滚），两步都不动文档内容。 */
+  if (t.mode === 'wysiwyg') {
+    const top = el.wysiwyg.scrollTop;
+    el.wysiwyg.focus({ preventScroll: true });
+    if (el.wysiwyg.scrollTop !== top) el.wysiwyg.scrollTop = top;
+  } else if (viewKindOf(t) === 'editor') {
+    const top = plain.scrollTop;
+    plain.focus();
+    if (plain.scrollTop !== top) plain.scrollTop = top;
+  }
 }
 
 /** 拖进来的图片文件：走「复制到 assets」那条路，和「插入图片」对话框一致 */
@@ -5310,6 +5369,11 @@ function refreshHandle() {
 }
 
 function openBlockMenu(mode, fromSlash = false) {
+  /* 同一刻只留一张浮层：右键菜单开着时去点左侧手柄、或反过来，旧的那张先收。
+     以前两边各自独立，右键菜单 + 选区格式条 + 转换面板能同屏叠出三层。 */
+  closeContextMenu();
+  if (el.wysFloat) el.wysFloat.classList.add('hidden');
+  wys.hideImgBox();
   if (!handleBlock || !handleBlock.isConnected) return;
   /* 鼠标打开的菜单没有待补的斜杠；万一切标签/切模式时漏了一个，这里一并作废，
      免得关面板时往旧块里插字符 */
@@ -5950,6 +6014,7 @@ function checkWysFloat() {
   const hide = () => bar.classList.add('hidden');
   const t = activeTab();
   if (!isWysMode() || blockMenuOpen() || wysFloatDown
+      || document.querySelector('.ctx-menu')
       || !t || t.mode !== 'wysiwyg' || renderedTabId !== t.id) { hide(); return; }
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount || sel.isCollapsed) { hide(); return; }
@@ -6040,6 +6105,13 @@ function setupWysFloat() {
   el.wysiwyg.addEventListener('scroll', () => bar.classList.add('hidden'), { passive: true });
   window.addEventListener('resize', () => bar.classList.add('hidden'));
   window.addEventListener('blur', () => bar.classList.add('hidden'));
+  /* 任何右键菜单弹出（含标签、文件树、预览面的菜单）：选区格式条、块面板、
+     图片缩放框立刻让位，保证同一时刻只有一张浮层菜单。 */
+  document.addEventListener('ez-menu-open', () => {
+    bar.classList.add('hidden');
+    if (blockMenuOpen()) closeBlockMenu();
+    wys.hideImgBox();
+  });
 }
 
 /* ---------------- 事件绑定 ---------------- */
@@ -6156,6 +6228,14 @@ function bindEvents() {
       ] },
     ]);
   });
+  /* 预览区：双击图片放大看（和所见即所得同一盏灯箱） */
+  el.preview.addEventListener('dblclick', (e) => {
+    const img = e.target && e.target.closest ? e.target.closest('img') : null;
+    if (!img || img.classList.contains('svg-pv-img')) return;
+    e.preventDefault();
+    openImageLightbox(img.currentSrc || img.src, img.alt || '');
+  });
+
   /* 预览区右键：只读，所以不摆格式动作 —— 复制 / 全选 / 换行三件事。
      换行这一组和编辑区、所见即所得完全同一份实现，改哪儿都跟着变，
      用户在哪一面发现「这行太长」都能就地切掉。 */
@@ -6292,11 +6372,6 @@ function bindEvents() {
           { label: tt('无序列表'), hint: tt('无序列表'), icon: 'list', iconOnly: true, shortcut: 'Ctrl+Shift+8', action: () => commands.ul() },
           { label: tt('有序列表'), hint: tt('有序列表'), icon: 'list-ordered', iconOnly: true, shortcut: 'Ctrl+Shift+7', action: () => commands.ol() },
           { label: tt('任务列表'), hint: tt('任务列表'), icon: 'list-todo', iconOnly: true, shortcut: 'Ctrl+Shift+9', action: () => commands.taskList() },
-          /* 引用相关的三项在表格里点了没反应（表格没有可搬的一行文本，换类型一律
-             跳过它；见 wysiwyg.convertBlock），索性不摆出来 —— 死按钮比少一项更让人困惑 */
-          ...(tbl ? [] : [
-            { label: tt('引用'), hint: tt('引用块'), icon: 'text-quote', iconOnly: true, shortcut: 'Ctrl+Shift+Q', action: () => commands.quote() },
-          ]),
         ] },
         ...(tbl ? [] : [
           { lead: tt('提示块'), seg: true, row: [

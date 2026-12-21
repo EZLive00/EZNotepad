@@ -3137,10 +3137,60 @@ body[data-theme="dark"] .wysiwyg .w-text span[style*="--dk"] { color: var(--dk) 
 .wysiwyg .w-img { max-width: 100%; max-height: 320px; border-radius: var(--r-2); margin: .3em 0; }
 /* 手动指定了尺寸就按尺寸来，别再被 320px 的天花板压回去 */
 .wysiwyg .w-img[width], .wysiwyg .w-img[height] { max-height: none; }
-/* 右下角 14px 是改宽的抓手（命中判定在 wysiwyg.handlePointerDown），
-   光标由 JS 在悬停时切；拖拽中给一圈 accent 描边，确认操作落在这张图上 */
+/* 图片缩放手柄框：8 个拖拽点（四角 + 四边中），挂在 body 的 fixed 浮层上。
+   图片选中 / 点击后出现；右下角 14px 的快捷抓手续用（见 wysiwyg.handlePointerDown） */
 .wysiwyg .w-img { -webkit-user-drag: none; }
-.wysiwyg .w-img.w-img-resizing { outline: var(--ring); outline-offset: 2px; }
+.wysiwyg .w-img.w-img-resizing { cursor: inherit; }
+.w-img-box {
+  position: fixed; z-index: 12; pointer-events: none;
+  outline: 1.5px solid var(--accent); outline-offset: 0; border-radius: 2px;
+}
+.w-img-box.hidden { display: none; }
+.w-img-h {
+  position: absolute; box-sizing: border-box; pointer-events: auto; touch-action: none;
+  width: 10px; height: 10px; margin: -5px 0 0 -5px;
+  background: var(--bg-panel); border: 1.5px solid var(--accent); border-radius: 3px;
+}
+.w-img-h[data-dir="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.w-img-h[data-dir="n"] {
+  left: 50%; top: 0; width: 18px; height: 8px; margin: -4px 0 0 -9px;
+  border-radius: 4px; cursor: ns-resize;
+}
+.w-img-h[data-dir="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+.w-img-h[data-dir="e"] {
+  left: 100%; top: 50%; width: 8px; height: 18px; margin: -9px 0 0 -4px;
+  border-radius: 4px; cursor: ew-resize;
+}
+.w-img-h[data-dir="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+.w-img-h[data-dir="s"] {
+  left: 50%; top: 100%; width: 18px; height: 8px; margin: -4px 0 0 -9px;
+  border-radius: 4px; cursor: ns-resize;
+}
+.w-img-h[data-dir="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+.w-img-h[data-dir="w"] {
+  left: 0; top: 50%; width: 8px; height: 18px; margin: -9px 0 0 -4px;
+  border-radius: 4px; cursor: ew-resize;
+}
+
+/* 图片放大预览（双击打开）：铺满窗口的灯箱，点任意处 / Esc 关闭 */
+.img-lb {
+  position: fixed; inset: 0; z-index: 480; padding: 3vh 4vw;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, .74); cursor: zoom-out;
+  animation: fade .12s var(--ease-out);
+}
+.img-lb-img {
+  display: block; max-width: 92vw; max-height: 90vh; width: auto; height: auto;
+  background: #fff; border-radius: var(--r-2); object-fit: contain;
+  box-shadow: 0 12px 48px rgba(0, 0, 0, .5); user-select: none; cursor: zoom-out;
+}
+.img-lb-x {
+  position: absolute; top: 14px; right: 16px; width: 34px; height: 34px; padding: 0;
+  border: none; border-radius: 50%; background: rgba(255, 255, 255, .16); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.img-lb-x:hover { background: rgba(255, 255, 255, .28); }
+.img-lb-x .ico { width: 18px; height: 18px; }
 
 /* 表格：编辑态 */
 /* 编辑态保留竖线（单元格边界要靠它定位光标），但压到最淡的一档 */

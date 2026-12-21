@@ -1512,6 +1512,12 @@ export class WysiwygEditor {
     /* 剪贴板里是图片时交给外层落盘（wysiwyg 不碰磁盘，也不认识 Tauri）。
        返回 Promise，完成后自己把图片插进来，所以这里只管转交。 */
     this.onPasteImage = opts.onPasteImage || null;
+    /* 双击图片：交给外层弹灯箱放大看（内核不造浮层 DOM，只报告哪张图） */
+    this.onImagePreview = opts.onImagePreview || null;
+    /* 图片缩放手柄框：fixed 挂在 body 上的独立一层，跟着选中图片的矩形走 */
+    this.imgBox = null;
+    this.imgBoxImg = null;
+    this.resizing = false;
     /* Ctrl/⌘ + 点击链接：打开它。不按修饰键时仍然是「把光标放进去好改文字」 */
     this.openLink = opts.openLink || null;
     this.silent = false;
@@ -1587,9 +1593,9 @@ export class WysiwygEditor {
 
     /* 出块期间那条常驻插入线钉在块的底边上，滚动后要跟着走；块被窗口化
        重铺掉时 syncGapHint() 自己会把它藏起来。 */
-    root.addEventListener('scroll', () => { this._onVirtualScroll(); this.syncGapHint(); }, { passive: true });
+    root.addEventListener('scroll', () => { this._onVirtualScroll(); this.syncGapHint(); this.positionImgBox(); }, { passive: true });
     root.addEventListener('input', () => this.onInput());
-    root.addEventListener('keydown', (e) => this.handleKey(e));
+    root.addEventListener('keydown', (e) => { this.hideImgBox(); this.handleKey(e); });
     /* 点中不可编辑的分割线后，WebView2 会把焦点交还 body（实测 pointerdown
        preventDefault + 保留折叠 Range 都拦不住），只挂在 root 上的 keydown
        收不到 Delete / Backspace。块选中态的按键在 document 捕获层接管，
@@ -1653,6 +1659,21 @@ export class WysiwygEditor {
        恒为 0，拿不到连击次数；mousedown 才有。 */
     root.addEventListener('mousedown', (e) => this.handleTriplePick(e));
     root.addEventListener('pointermove', (e) => this.hoverImgCorner(e));
+    /* 双击图片 → 放大预览（灯箱由 app.js 打开，内核只认图 + 回调） */
+    root.addEventListener('dblclick', (e) => {
+      const img = e.target && e.target.closest ? e.target.closest('img.w-img') : null;
+      if (!img || !this.root.contains(img)) return;
+      e.preventDefault();
+      if (this.onImagePreview) this.onImagePreview(img);
+    });
+    /* 点到别处就收起图片缩放框（手柄本身、图片本身除外；正在拖时不动） */
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.imgBoxImg || this.resizing) return;
+      const t = e.target;
+      if (t && t.closest && (t.closest('.w-img-box') || t.closest('img.w-img'))) return;
+      this.hideImgBox();
+    }, true);
+    window.addEventListener('resize', () => this.positionImgBox());
     /* 引用组整组悬停：组内任一行被指向，同组所有行一起点亮（见 hoverBqGroup）。
        CSS :hover 只能命中鼠标下那一行，引用/提示块的整组反馈必须靠 JS 打标 */
     this._bqHoverEls = [];
@@ -1808,6 +1829,7 @@ export class WysiwygEditor {
     /* render() 和撤销恢复都会走到这里，两条路都会把 root 的孩子整批换掉。
        「相同文本」的 Range 还指着被摘掉的节点，必须当场清，否则灰底残留。
        括号配对同理 —— 不清的话，切标签后旧代码块里的括号还亮着。 */
+    this.hideImgBox();
     this.clearSelMatchNow();
     this.clearBracketMatchNow();
     /* 记下原文有没有结尾换行：序列化只吐「行」，补不补最后那个 \n 得看原来的样子。
@@ -6417,14 +6439,114 @@ export class WysiwygEditor {
     return px;
   }
 
-  /* 图片右下角拖拽改宽。拖的时候用内联样式实时反馈，松手才落 md。 */
-  startImgResize(img, startX) {
+  /* ---- 图片缩放框 ----
+     img 本身在 contenteditable 里不能塞子节点（会进序列化 / 光标），所以
+     八颗拖拽点挂在一个 fixed 的浮层上，跟着选中图片的矩形走。
+     四角改宽（等比，只写 width）+ 左右边中改宽；上下边中改高（显式宽高）。
+     这样 alt 后缀始终是合法写法：`|300` 或 `|300x200`。 */
+  ensureImgBox() {
+    if (this.imgBox) return this.imgBox;
+    const box = document.createElement('div');
+    box.className = 'w-img-box hidden';
+    box.setAttribute('aria-hidden', 'true');
+    for (const dir of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
+      const h = document.createElement('span');
+      h.className = 'w-img-h';
+      h.dataset.dir = dir;
+      h.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        const img = this.imgBoxImg;
+        if (!img || !img.isConnected || !this.root.contains(img)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.startImgResize(img, dir, e.clientX, e.clientY);
+      });
+      /* 别让拖拽点上的按下把编辑区焦点 / 选区抢走 */
+      h.addEventListener('mousedown', (e) => e.preventDefault());
+      box.appendChild(h);
+    }
+    document.body.appendChild(box);
+    this.imgBox = box;
+    return box;
+  }
+
+  showImgBox(img) {
+    if (!img || !img.isConnected || !this.root.contains(img)) return;
+    this.imgBoxImg = img;
+    const box = this.ensureImgBox();
+    box.classList.remove('hidden');
+    this.positionImgBox();
+  }
+
+  hideImgBox() {
+    this.imgBoxImg = null;
+    if (this.imgBox) this.imgBox.classList.add('hidden');
+  }
+
+  positionImgBox() {
+    const box = this.imgBox;
+    if (!box || box.classList.contains('hidden')) return;
+    const img = this.imgBoxImg;
+    if (!img || !img.isConnected || !this.root.contains(img)) { this.hideImgBox(); return; }
+    const r = img.getBoundingClientRect();
+    const rr = this.root.getBoundingClientRect();
+    /* 图片滚出编辑区就收起：fixed 浮层不吃 root 的裁剪，留着会压到工具栏上 */
+    if (!r.width || !r.height || r.bottom <= rr.top || r.top >= rr.bottom
+        || r.right <= rr.left || r.left >= rr.right) {
+      this.hideImgBox();
+      return;
+    }
+    box.style.left = `${r.left}px`;
+    box.style.top = `${r.top}px`;
+    box.style.width = `${r.width}px`;
+    box.style.height = `${r.height}px`;
+  }
+
+  /* 拖拽八向缩放点。拖的时候用内联样式实时反馈，松手才落 md。
+     dir：nw/n/ne/e/se/s/sw/w（和浮层 data-dir 一致）。 */
+  startImgResize(img, dir = 'se', startX = 0, startY = 0) {
     const rect = img.getBoundingClientRect();
     const startW = rect.width || img.naturalWidth || 320;
+    const startH = rect.height || img.naturalHeight || Math.round(startW * 0.75);
+    const sx = dir.includes('e') ? 1 : (dir.includes('w') ? -1 : 0);
+    const sy = dir.includes('s') ? 1 : (dir.includes('n') ? -1 : 0);
+    const corner = !!(sx && sy);
+    const cursor = (sx && sy)
+      ? ((sx === sy) ? 'nwse-resize' : 'nesw-resize')
+      : (sx ? 'ew-resize' : 'ns-resize');
+    const maxW = Math.max(120, Math.round(this.root.clientWidth || 0));
+    let moved = false;
     const move = (ev) => {
-      const px = this.applyImgSize(img, startW + (ev.clientX - startX));
-      img.style.width = `${px}px`;
-      img.style.height = 'auto';
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && !dx && !dy) return;
+      moved = true;
+      if (corner) {
+        /* 角点：沿主拖动轴算缩放比，宽高比锁住 → 只写 width，height 保持 auto */
+        const sH = (startW + sx * dx) / startW;
+        const sV = (startH + sy * dy) / startH;
+        const scale = Math.abs(sH - 1) >= Math.abs(sV - 1) ? sH : sV;
+        const px = this.applyImgSize(img, startW * scale);
+        img.style.width = `${px}px`;
+        img.style.height = 'auto';
+        /* 拖左边（w/nw/sw）时右边缘钉住：负外边距把加宽的部分往左推 */
+        img.style.marginLeft = sx < 0 ? `${startW - px}px` : '';
+      } else if (sx) {
+        /* 左右边中：只改宽，高度按比例跟 */
+        const px = this.applyImgSize(img, startW + sx * dx);
+        img.style.width = `${px}px`;
+        img.style.height = 'auto';
+        img.style.marginLeft = sx < 0 ? `${startW - px}px` : '';
+      } else if (sy) {
+        /* 上下边中：改高（宽固定），宽高都写成显式属性 → `|宽x高` */
+        const w = Math.min(Math.max(24, Math.round(startW)), maxW);
+        const h = Math.min(9999, Math.max(24, Math.round(startH + sy * dy)));
+        img.setAttribute('width', String(w));
+        img.setAttribute('height', String(h));
+        img.style.width = `${w}px`;
+        img.style.height = `${h}px`;
+      }
+      this.positionImgBox();
     };
     const up = () => {
       document.removeEventListener('pointermove', move);
@@ -6432,15 +6554,20 @@ export class WysiwygEditor {
       document.removeEventListener('pointercancel', up);
       img.style.width = '';
       img.style.height = '';
+      img.style.marginLeft = '';
       img.style.cursor = '';
+      if (this.hoverImg === img) { this.hoverImg.style.cursor = ''; this.hoverImg = null; }
       img.classList.remove('w-img-resizing');
       this.resizing = false;
-      this.hCoalesce = false;   // 一次拖拽 = 一步撤销，不和前面的输入合并
-      this.flush();
+      if (moved) {
+        this.hCoalesce = false;   // 一次拖拽 = 一步撤销，不和前面的输入合并
+        this.flush();
+      }
+      this.positionImgBox();
     };
     this.resizing = true;
     img.classList.add('w-img-resizing');
-    img.style.cursor = 'nwse-resize';
+    img.style.cursor = cursor;
     document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', up);
     document.addEventListener('pointercancel', up);
@@ -6486,11 +6613,15 @@ export class WysiwygEditor {
     }
     const img = e.target;
     if (!img || img.tagName !== 'IMG' || !img.classList.contains('w-img')) return;
+    this.showImgBox(img);
+    if (e.button !== 0) return;
     const r = img.getBoundingClientRect();
-    // 只有右下角 14px 见方算「抓手」，点在图上其它位置仍然是正常定位光标
-    if (r.right - e.clientX > 14 || r.bottom - e.clientY > 14) return;
-    e.preventDefault();
-    this.startImgResize(img, e.clientX);
+    /* 右下角 14px 仍保留为快捷抓手（旧习惯直接拖），其余位置点击落光标；
+       调整大小以框上的 8 个拖拽点为主 */
+    if (r.right - e.clientX <= 14 && r.bottom - e.clientY <= 14) {
+      e.preventDefault();
+      this.startImgResize(img, 'se', e.clientX, e.clientY);
+    }
   }
 
   /** 三击列表项 = 选中这一项的整行正文。

@@ -21,6 +21,7 @@ import { refreshCode } from '../src/js/codehilite.js';
 import * as df from '../src/js/domfind.js';
 import { updateSelMatch, clearSelMatch } from '../src/js/selmatch.js';
 
+
 const root = document.getElementById('wysiwyg');
 let out = '';
 const ed = new WysiwygEditor(root, { onChange: (m) => { out = m; } });
@@ -106,7 +107,7 @@ const T = {
 
 window.T = T;
 
-window.__run = () => {
+window.__run = async () => {
   const R = [];
   const eq = (name, got, want) => R.push({ name, ok: String(got) === String(want), got: String(got), want: String(want) });
   const has = (name, ok) => R.push({ name, ok: !!ok, got: String(!!ok), want: 'true' });
@@ -2175,7 +2176,10 @@ window.__run = () => {
   // 1×1 的透明 gif：只要能撑出 300px 宽的盒子就够了，不用等真实图片解码
   im2.setAttribute('src', 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7');
   im2.setAttribute('width', '300');
+  im2.setAttribute('height', '300');
   box.appendChild(im2);
+  await im2.decode().catch(() => {});
+  root.scrollTop = 0;             // 前面用例可能把编辑区滚走了，缩放框只跟可见图片走
   const r2 = im2.getBoundingClientRect();
   const fire = (type, x, y) => im2.dispatchEvent(new PointerEvent(type, {
     bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1,
@@ -2188,6 +2192,57 @@ window.__run = () => {
   document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: r2.right + 56, clientY: r2.bottom - 2 }));
   eq('拖 60px 宽度增加 60', im2.getAttribute('width'), 360);
   has('松手后尺寸落进 markdown', /\|360\]\(a\.png\)/.test(ed.toMarkdown()));
+
+  /* 35a. 八向缩放手柄 + 双击放大预览回调
+     四角 + 四边中各一颗，方向靠 data-dir 区分；左右边与四角只写 width
+     （高度按比例自动），上下边改高时写成 `|宽x高`，都能原样往返 alt 后缀 */
+  ed.hideImgBox();
+  fire('pointerdown', r2.right - 4, r2.bottom - 2);   // 再点图：缩放手柄框出现
+  document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: r2.right - 4, clientY: r2.bottom - 2 }));
+  const dirs = [...document.querySelectorAll('.w-img-box .w-img-h')].map((h) => h.dataset.dir);
+  has('图片选中后出现 8 个缩放手柄（四角 + 四边中）',
+    dirs.length === 8 && ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].every((d) => dirs.includes(d)),
+    JSON.stringify(dirs));
+  has('图片缩放框在选中后可见',
+    !document.querySelector('.w-img-box').classList.contains('hidden'));
+  const dragHandle = (dir, dx, dy) => {
+    const h = document.querySelector(`.w-img-box .w-img-h[data-dir="${dir}"]`);
+    const hr = h.getBoundingClientRect();
+    const sx = Math.round(hr.left + hr.width / 2);
+    const sy = Math.round(hr.top + hr.height / 2);
+    h.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, cancelable: true, button: 0, clientX: sx, clientY: sy, pointerId: 3,
+    }));
+    hitMove(sx + dx, sy + dy);
+    document.dispatchEvent(new PointerEvent('pointerup', {
+      bubbles: true, clientX: sx + dx, clientY: sy + dy, pointerId: 3,
+    }));
+  };
+  const startH = () => Math.round(im2.getBoundingClientRect().height);
+  dragHandle('e', 40, 0);
+  eq('拖右边中点：宽度 +40', im2.getAttribute('width'), 400);
+  has('右边改宽不写死高度', im2.getAttribute('height') === null);
+  const hBefore = startH();
+  dragHandle('s', 0, 50);
+  const wantH = Math.max(24, hBefore + 50);
+  eq('拖下边中点：高度 +50', im2.getAttribute('height'), String(wantH));
+  eq('下边改高时宽度保留', im2.getAttribute('width'), '400');
+  has('上下边改高写回 `|宽x高`',
+    new RegExp(`\\|400x${wantH}\\]\\(a\\.png\\)`).test(ed.toMarkdown()), ed.toMarkdown());
+  has('缩放框跟着新尺寸更新',
+    Math.round(document.querySelector('.w-img-box').getBoundingClientRect().width) === Math.round(im2.getBoundingClientRect().width));
+  dragHandle('se', 40, 0);
+  eq('拖右下角：等比加宽，只写 width', im2.getAttribute('width'), 440);
+  has('拖角不写死高度', im2.getAttribute('height') === null);
+  dragHandle('w', -20, 0);
+  eq('拖左边中点：向左拉加宽 20', im2.getAttribute('width'), 460);
+  let previewed = null;
+  ed.onImagePreview = (x) => { previewed = x; };
+  im2.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+  has('双击图片触发放大预览回调', previewed === im2);
+  ed.onImagePreview = null;
+  ed.hideImgBox();
+  has('隐藏后缩放框不可见', document.querySelector('.w-img-box').classList.contains('hidden'));
 
   /* 35b. 子列表项里只有一张图片：图片后回车仍留在同一级续项。
      旧「空块」判据只看文字 —— 含图项被当成空项走 splitBlock 的退出分支

@@ -128,9 +128,18 @@ export const confirmBox = (title, text, okLabel = tt('确定'), cancelLabel = tt
    「Esc 取消」就是这么失效的。 */
 let openMenuClose = null;
 
+/** 关掉当前打开的浮层菜单（幂等）。块菜单等其它浮层要弹之前先收掉这份，
+    否则会出现「右键菜单还在、转换面板又开出来」，同一屏叠两三张菜单。 */
+export function closeContextMenu() {
+  if (openMenuClose) openMenuClose();
+}
+
 export function contextMenu(x, y, items, { stayOnScroll = false } = {}) {
   if (openMenuClose) openMenuClose();
   document.querySelectorAll('.ctx-menu').forEach((m) => m.remove());
+  /* 菜单一弹，页面里的其它浮层（选区格式条、块面板、图片框）都得让位：
+     只靠各自的事件收不齐 —— 右键不改选区，格式条就留在原地跟菜单叠着。 */
+  document.dispatchEvent(new CustomEvent('ez-menu-open'));
   const menu = document.createElement('div');
   menu.className = 'ctx-menu';
   menu.setAttribute('role', 'menu');

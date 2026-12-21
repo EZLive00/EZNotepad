@@ -3491,6 +3491,119 @@ try {
       (await ev(`!!document.querySelector('.toast') && typeof window.__snp === 'object'`
         + ` && !!document.querySelector('.tab[data-id]').textContent`)) === true);
   }
+  /* ---- 2.2.17：图片缩放/双击放大 + 菜单互斥 + 关闭查找条不滚动 ---- */
+  {
+    /* 关闭查找条：真实 WebView2 里 focus() 可能同步滚回光标处，这里验 preventScroll + 兜底 */
+    const longMd = Array.from({ length: 90 }, (_, i) => `第 ${i} 段文字，用来把编辑区撑得足够长。`).join('\n\n');
+    await ev(`window.__snp.newTab('probe-find-scroll.md', ${JSON.stringify(longMd)}, null)`);
+    await ev(`window.__snp.commands.modeWysiwyg()`);
+    await sleep(520);
+    await ev(`window.__snp.commands.find()`);
+    await sleep(300);
+    await ev(`(() => { const i = document.getElementById('findInput'); i.focus(); i.value = '第 70 段'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+    /* 查找跳转是 smooth 滚动：先等动画停稳，否则残留的滚动会在关掉查找条后才继续走，
+       看起来像「关完又跳走」（假红）。停稳后挪到中段，再关。 */
+    for (let i = 0, prev = -1; i < 40; i++) {
+      const cur = await ev(`Math.round(document.getElementById('wysiwyg').scrollTop)`);
+      if (cur === prev) break;
+      prev = cur;
+      await sleep(70);
+    }
+    await ev(`(() => { const w = document.getElementById('wysiwyg'); const max = Math.max(0, w.scrollHeight - w.clientHeight); w.scrollTop = Math.round(max / 2); return 1; })()`);
+    await sleep(140);
+    const fBefore = JSON.parse(await ev(`(() => { const w = document.getElementById('wysiwyg'); const top = w.scrollTop; document.getElementById('findInput').focus(); return JSON.stringify({ top, real: w.scrollTop, active: document.activeElement?.id || '' }); })()`));
+    await ev(`(() => { const b = document.getElementById('findClose'); if (b) b.click(); return 1; })()`);
+    await sleep(280);
+    const fAfter = JSON.parse(await ev(`(() => { const w = document.getElementById('wysiwyg'); return JSON.stringify({ top: w.scrollTop, hidden: document.getElementById('findbar').classList.contains('hidden') }); })()`));
+    ok('真机：关闭查找条不把编辑区滚回顶部',
+      fBefore.top > 100 && fBefore.active === 'findInput' && fAfter.hidden
+        && Math.abs(fAfter.top - fBefore.top) <= 1,
+      JSON.stringify({ fBefore, fAfter }));
+
+    /* 图片：内联 SVG 解码出真实矩形后，点一下出现 8 个缩放手柄；双击出灯箱，Esc 关 */
+    const imgUri = 'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22300%22%20height%3D%22300%22%3E%3Crect%20width%3D%22300%22%20height%3D%22300%22%20fill%3D%22%23ccc%22%2F%3E%3C%2Fsvg%3E';
+    const mixMd = `![图](${imgUri})\n\n甲乙丙丁\n\n- 项一\n- 项二\n`;
+    await ev(`window.__snp.newTab('probe-img-ui.md', ${JSON.stringify(mixMd)}, null)`);
+    await ev(`window.__snp.commands.modeWysiwyg()`);
+    await sleep(900);
+    const imgInfo = JSON.parse(await ev(`(() => {
+      const img = document.querySelector('.wysiwyg img.w-img');
+      if (!img) return JSON.stringify({ noImg: true });
+      const r = img.getBoundingClientRect();
+      const x = r.left + Math.min(r.width / 2, 40);
+      const y = r.top + Math.min(r.height / 2, 16);
+      img.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y, pointerId: 1 }));
+      const box = document.querySelector('.w-img-box');
+      const dirs = box ? [...box.querySelectorAll('.w-img-h')].map((h) => h.dataset.dir) : [];
+      return JSON.stringify({
+        complete: img.complete, nw: img.naturalWidth, nh: img.naturalHeight,
+        w: Math.round(r.width), h: Math.round(r.height),
+        box: !!box && !box.classList.contains('hidden'),
+        dirs: dirs.join(','),
+      });
+    })()`));
+    ok('真机：图片选中后出现 8 个缩放手柄（图片已解码）',
+      imgInfo.complete && imgInfo.nw > 0 && imgInfo.h > 0 && imgInfo.box
+        && imgInfo.dirs === 'nw,n,ne,e,se,s,sw,w', JSON.stringify(imgInfo));
+
+    const lb = JSON.parse(await ev(`(() => {
+      const img = document.querySelector('.wysiwyg img.w-img');
+      img.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+      const box = document.querySelector('.img-lb');
+      const open = !!box;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      return JSON.stringify({ open, closed: !document.querySelector('.img-lb') });
+    })()`));
+    ok('真机：双击图片弹出灯箱，Esc 关闭', lb.open && lb.closed, JSON.stringify(lb));
+
+    /* 菜单互斥：选区格式条 → 右键菜单 → 块转换面板，同一刻只留一张 */
+    await ev(`(() => {
+      const b = [...document.querySelectorAll('.wysiwyg .w-text')].find((e) => e.textContent.includes('甲乙丙丁'));
+      if (!b) return 1;
+      const r = document.createRange();
+      r.selectNodeContents(b);
+      const s = getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+      document.dispatchEvent(new Event('selectionchange'));
+      return 1;
+    })()`);
+    await sleep(340);
+    const mutex = JSON.parse(await ev(`(() => {
+      const bar = document.getElementById('wysFloat');
+      const before = !bar.classList.contains('hidden');
+      const b = [...document.querySelectorAll('.wysiwyg .w-text')].find((e) => e.textContent.includes('甲乙丙丁'));
+      const r = b.getBoundingClientRect();
+      b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 30, clientY: r.top + 8 }));
+      const ctxOpen = !!document.querySelector('.ctx-menu');
+      const floatHiddenAfterCtx = bar.classList.contains('hidden');
+      const bb = document.querySelector('.wysiwyg .w-block');
+      const br = bb.getBoundingClientRect();
+      bb.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: br.left + 24, clientY: br.top + 8 }));
+      const wh = document.getElementById('whMenu');
+      if (wh) wh.click();
+      const afterBlock = {
+        menus: document.querySelectorAll('.ctx-menu').length,
+        blockOpen: !document.getElementById('wBlockMenu').classList.contains('hidden'),
+        floatHidden: bar.classList.contains('hidden'),
+      };
+      const b2 = [...document.querySelectorAll('.wysiwyg .w-text')].find((e) => e.textContent.includes('甲乙丙丁'));
+      const r2 = b2.getBoundingClientRect();
+      b2.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r2.left + 30, clientY: r2.top + 8 }));
+      const afterCtx = {
+        menus: document.querySelectorAll('.ctx-menu').length,
+        blockHidden: document.getElementById('wBlockMenu').classList.contains('hidden'),
+      };
+      document.querySelectorAll('.ctx-menu').forEach((m) => m.remove());
+      return JSON.stringify({ before, ctxOpen, floatHiddenAfterCtx, afterBlock, afterCtx });
+    })()`));
+    ok('真机：右键 / 块转换面板 / 选区格式条互斥，旧浮层立刻让位',
+      mutex.before && mutex.ctxOpen && mutex.floatHiddenAfterCtx
+        && mutex.afterBlock.menus === 0 && mutex.afterBlock.blockOpen && mutex.afterBlock.floatHidden
+        && mutex.afterCtx.menus === 1 && mutex.afterCtx.blockHidden,
+      JSON.stringify(mutex));
+  }
+
 } catch (e) {
   ok('探针执行完成', false, e.message);
 } finally {

@@ -1858,6 +1858,171 @@ try {
     ok('当前标签更重、更亮', !!st && st.onW === '600' && st.onFg !== st.offFg, JSON.stringify({ onFg: st && st.onFg, offFg: st && st.offFg }));
   }
 
+  /* ---- 图片缩放/放大预览 + 菜单互斥 + 查找条关闭不滚动 + 列表行去掉引用 ----
+     图片八向手柄的几何行为在内核用例里量；这里核对整壳接线：灯箱、
+     右键菜单与选区格式条/块转换面板三者互斥、关闭查找条保持滚动位置。 */
+  {
+    const settle = () => ev('new Promise(r => setTimeout(r, 320))');
+    const openWys = async (name, md) => {
+      await ev(`window.__snp.newTab(${JSON.stringify(name)}, ${JSON.stringify(md)}, null)`);
+      await ev('window.__snp.commands.modeWysiwyg()');
+      await settle();
+      await ev(`(() => {
+        document.getElementById('wBlockMenu').classList.add('hidden');
+        document.querySelectorAll('.ctx-menu').forEach(m => m.remove());
+        document.querySelectorAll('.img-lb').forEach(m => m.remove());
+        const f = document.getElementById('wysFloat');
+        if (f) f.classList.add('hidden');
+        return 1;
+      })()`);
+    };
+
+    /* 列表行：只剩无序 / 有序 / 任务三颗，引用不该再挂在末尾 */
+    await openWys('ctx-list-row.md', '- 甲\n- 乙\n');
+    await ev(`(() => {
+      const b = document.querySelector('.wysiwyg .w-block[data-type="li"]');
+      const r = b.getBoundingClientRect();
+      b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 30, clientY: r.top + 10 }));
+      return 1;
+    })()`);
+    const listRow = await ev(`(() => {
+      const rows = [...document.querySelectorAll('.ctx-menu .ctx-row')];
+      const row = rows.find(r => (r.querySelector('.ctx-lead')?.textContent || '').trim() === '列表');
+      return row ? [...row.querySelectorAll('.ctx-pill')].map(p => (p.getAttribute('aria-label') || p.textContent).trim()) : null;
+    })()`);
+    ok('右键菜单的列表行不含引用（三项：无序 / 有序 / 任务）',
+      Array.isArray(listRow) && listRow.length === 3
+      && listRow.includes('无序列表') && listRow.includes('有序列表') && listRow.includes('任务列表')
+      && !listRow.includes('引用'),
+      JSON.stringify(listRow));
+
+    /* 查找条关闭：焦点还给正文时不该把滚到命中处的编辑区拉回顶部 */
+    const longMd = Array.from({ length: 90 }, (_, i) => `第 ${i} 段文字，用来把编辑区撑得足够长。`).join('\n\n');
+    await openWys('find-keep-scroll.md', longMd);
+    await ev('window.__snp.commands.find()');
+    await ev(`(() => {
+      const i = document.getElementById('findInput');
+      i.focus();
+      i.value = '第 70 段';
+      i.dispatchEvent(new Event('input', { bubbles: true }));
+      return 1;
+    })()`);
+    await sleep(220);
+    const beforeClose = await ev(`(() => {
+      const w = document.getElementById('wysiwyg');
+      const max = Math.max(0, w.scrollHeight - w.clientHeight);
+      const top = Math.min(Math.max(120, w.scrollTop), max);
+      w.scrollTop = top;
+      document.getElementById('findInput').focus();
+      return { top, real: w.scrollTop, active: document.activeElement?.id || '' };
+    })()`);
+    await click('#findClose');
+    const afterClose = await ev(`(() => {
+      const w = document.getElementById('wysiwyg');
+      return { top: w.scrollTop, hidden: document.getElementById('findbar').classList.contains('hidden') };
+    })()`);
+    ok('关闭查找条不把编辑区滚回顶部',
+      beforeClose.top > 100 && beforeClose.active === 'findInput'
+      && afterClose.hidden && Math.abs(afterClose.top - beforeClose.top) <= 1,
+      JSON.stringify({ beforeClose, afterClose }));
+
+    /* 源码模式（CM6）同一条路：关闭查找条同样保住滚动位置 */
+    await ev('window.__snp.commands.modeEdit()');
+    await settle();
+    await ev('window.__snp.commands.find()');
+    await ev("(() => { const i = document.getElementById('findInput'); i.focus(); i.value = '第 70 段'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()");
+    await sleep(220);
+    const plainBefore = await ev("(() => { const p = window.__snp.plain; const max = Math.max(0, p.scrollHeight - document.getElementById('editor').clientHeight); const top = Math.min(Math.max(120, p.scrollTop), max); p.scrollTop = top; document.getElementById('findInput').focus(); return { top, real: p.scrollTop, active: document.activeElement?.id || '' }; })()");
+    await click('#findClose');
+    const plainAfter = await ev("(() => ({ top: window.__snp.plain.scrollTop, hidden: document.getElementById('findbar').classList.contains('hidden') }))()");
+    ok('源码模式关闭查找条也不把编辑区滚回顶部',
+      plainBefore.top > 100 && plainBefore.active === 'findInput'
+      && plainAfter.hidden && Math.abs(plainAfter.top - plainBefore.top) <= 1,
+      JSON.stringify({ plainBefore, plainAfter }));
+    await ev('window.__snp.commands.modeWysiwyg()');
+    await settle();
+
+    /* 浮层互斥：选区格式条 → 右键菜单 → 块转换面板，同一刻只留一张 */
+    await openWys('overlay-mutex.md', '甲乙丙丁\n\n第二段\n\n- 项一\n- 项二\n\n![图](a.png)\n');
+    await ev(`(() => {
+      const t = document.querySelector('.wysiwyg .w-text');
+      const r = document.createRange();
+      r.selectNodeContents(t);
+      const s = getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+      document.dispatchEvent(new Event('selectionchange'));
+      return 1;
+    })()`);
+    await sleep(160);
+    const ctxVsFloat = await ev(`(() => {
+      const bar = document.getElementById('wysFloat');
+      const before = !bar.classList.contains('hidden');
+      const b = document.querySelector('.wysiwyg .w-text');
+      const r = b.getBoundingClientRect();
+      b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 30, clientY: r.top + 10 }));
+      return {
+        before,
+        menu: !!document.querySelector('.ctx-menu'),
+        floatHidden: bar.classList.contains('hidden'),
+        blockHidden: document.getElementById('wBlockMenu').classList.contains('hidden'),
+      };
+    })()`);
+    ok('选区格式条在时右键菜单弹出：格式条立刻隐藏，只剩右键菜单',
+      ctxVsFloat.before && ctxVsFloat.menu && ctxVsFloat.floatHidden && ctxVsFloat.blockHidden,
+      JSON.stringify(ctxVsFloat));
+
+    const ctxToBlock = await ev(`(() => {
+      const b = document.querySelector('.wysiwyg .w-block');
+      const r = b.getBoundingClientRect();
+      b.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + 24, clientY: r.top + 8 }));
+      const wh = document.getElementById('whMenu');
+      if (wh) wh.click();
+      return {
+        menuCount: document.querySelectorAll('.ctx-menu').length,
+        blockOpen: !document.getElementById('wBlockMenu').classList.contains('hidden'),
+        floatHidden: document.getElementById('wysFloat').classList.contains('hidden'),
+      };
+    })()`);
+    ok('右键菜单开着时打开块转换面板：旧右键菜单先收，面板才出现',
+      ctxToBlock.menuCount === 0 && ctxToBlock.blockOpen && ctxToBlock.floatHidden,
+      JSON.stringify(ctxToBlock));
+
+    const blockToCtx = await ev(`(() => {
+      const b = document.querySelector('.wysiwyg .w-text');
+      const r = b.getBoundingClientRect();
+      b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 30, clientY: r.top + 10 }));
+      return {
+        menuCount: document.querySelectorAll('.ctx-menu').length,
+        blockHidden: document.getElementById('wBlockMenu').classList.contains('hidden'),
+        floatHidden: document.getElementById('wysFloat').classList.contains('hidden'),
+      };
+    })()`);
+    ok('块转换面板开着时弹右键菜单：面板先收，旧面板不残留',
+      blockToCtx.menuCount === 1 && blockToCtx.blockHidden && blockToCtx.floatHidden,
+      JSON.stringify(blockToCtx));
+    await ev(`document.querySelectorAll('.ctx-menu').forEach(m => m.remove())`);
+
+    /* 双击图片 → 灯箱；Esc 关闭 */
+    const lb = await ev(`(() => {
+      const img = document.querySelector('.wysiwyg img.w-img');
+      if (!img) return { noImg: true };
+      img.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+      const box = document.querySelector('.img-lb');
+      const out = {
+        open: !!box,
+        src: box?.querySelector('.img-lb-img')?.getAttribute('src') || '',
+        closeBtn: !!box?.querySelector('.img-lb-x'),
+      };
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      out.closed = !document.querySelector('.img-lb');
+      return out;
+    })()`);
+    ok('所见即所得双击图片弹出灯箱，Esc 关闭',
+      lb.open && /a\.png/.test(lb.src || '') && lb.closeBtn && lb.closed,
+      JSON.stringify(lb));
+  }
+
   // ---- 新建的空白文档绝不落进预览 ----
   /* 预览是只读的（非 md 更是把同一个编辑器锁住），而新建完第一件事一定是打字。
      `lastMode` 并不只由手动切换写入 —— 换窗口接管标签时 `applySeed` 会把那扇窗里的
