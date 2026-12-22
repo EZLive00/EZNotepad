@@ -597,6 +597,90 @@ try {
   await new Promise((r) => setTimeout(r, 200));
   ok('拖回原地后端没被调用', (await ev(`window.__calls.filter((c) => c[0] === 'move').length`)) === 0);
 
+  // ---- 外部拖入：拖到文件夹行上 = 复制进去（2.2.18） ----
+  /* 从资源管理器 / 桌面拖文件进窗口走 Tauri 原生拖放（页面收不到 HTML5 drag 事件），
+     app.js 拿磁盘路径 + 物理坐标后交给 FileTree：extDropDirAt 找目标行、paintExtDrop
+     画高亮、copyInto 调后端复制并展开目标目录。 */
+  await ev(`(async () => {
+    window.__copyError = null;
+    await window.__tree.setRoots(['C:/demo']);
+    window.__tree.expanded.clear();
+    for (const r of window.__tree.roots) window.__tree.expanded.add(r);
+    window.__tree.expanded.add('C:/demo/assets');
+    await window.__tree.render();
+    return 1;
+  })()`);
+  await new Promise((r) => setTimeout(r, 220));
+  const extHit = await ev(`(() => {
+    const byName = (n) => [...document.querySelectorAll('.ft-row, .ft-root')]
+      .find((r) => r.querySelector('.ft-name').textContent === n);
+    const at = (n, dy = 0.5) => {
+      const r = byName(n).getBoundingClientRect();
+      return { x: Math.round(r.left + 30), y: Math.round(r.top + r.height * dy) };
+    };
+    const d = at('assets');
+    const rootPt = at('demo');
+    const f = at('a.png', 0.3);
+    return {
+      dir: window.__tree.extDropDirAt(d.x, d.y),
+      root: window.__tree.extDropDirAt(rootPt.x, rootPt.y),
+      file: window.__tree.extDropDirAt(f.x, f.y),
+      outside: window.__tree.extDropDirAt(2, 2),
+    };
+  })()`);
+  ok('外部拖入命中目录行 → 目标目录', extHit.dir === 'C:/demo/assets', JSON.stringify(extHit));
+  ok('外部拖入命中根行 → 根目录', extHit.root === 'C:/demo', JSON.stringify(extHit));
+  ok('外部拖入落在文件行 / 树外 → 不当作复制目标', extHit.file === '' && extHit.outside === '', JSON.stringify(extHit));
+
+  const extHover = await ev(`(() => {
+    const byName = (n) => [...document.querySelectorAll('.ft-row.dir, .ft-root')]
+      .find((r) => r.querySelector('.ft-name').textContent === n);
+    const at = (n) => {
+      const r = byName(n).getBoundingClientRect();
+      return { x: Math.round(r.left + 30), y: Math.round(r.top + r.height / 2) };
+    };
+    const a = at('assets');
+    const d1 = window.__tree.paintExtDrop(a.x, a.y);
+    const marked1 = [...document.querySelectorAll('.ft-drop')].map((r) => r.querySelector('.ft-name').textContent);
+    const rp = at('demo');
+    const d2 = window.__tree.paintExtDrop(rp.x, rp.y);
+    const marked2 = [...document.querySelectorAll('.ft-drop')].map((r) => r.querySelector('.ft-name').textContent);
+    window.__tree.clearExtDrop();
+    const marked3 = [...document.querySelectorAll('.ft-drop')].length;
+    return { d1, marked1, d2, marked2, marked3 };
+  })()`);
+  ok('拖到目录行上高亮它，换目标时旧高亮先撤', extHover.d1 === 'C:/demo/assets'
+    && JSON.stringify(extHover.marked1) === JSON.stringify(['assets'])
+    && extHover.d2 === 'C:/demo' && JSON.stringify(extHover.marked2) === JSON.stringify(['demo']),
+    JSON.stringify(extHover));
+  ok('clearExtDrop 后高亮消失', extHover.marked3 === 0, JSON.stringify(extHover));
+
+  await ev(`window.__calls.length = 0; 1`);
+  const copiedN = await ev(`window.__tree.copyInto('C:/demo/assets', ['C:/other/新文件.md'])`);
+  await new Promise((r) => setTimeout(r, 280));
+  const copyCall = await ev(`window.__calls.filter((c) => c[0] === 'copy').slice(-1)[0]`);
+  ok('copyInto 调后端 copyEntry（源路径 + 目标目录）',
+    JSON.stringify(copyCall) === JSON.stringify(['copy', 'C:/other/新文件.md', 'C:/demo/assets']),
+    JSON.stringify(copyCall));
+  ok('copyInto 返回成功个数', copiedN === 1, String(copiedN));
+  const copyToast = await ev(`window.__calls.filter((c) => c[0] === 'toast').slice(-1)[0]`);
+  ok('复制成功提示「已复制 1 个文件到「assets」」',
+    copyToast && copyToast[1] === '已复制 1 个文件到「assets」', JSON.stringify(copyToast));
+  const afterCopy = await rows();
+  ok('目标目录没展开时：复制完自动展开并看到新文件',
+    afterCopy.includes('新文件.md') && afterCopy.includes('a.png'), afterCopy.join(','));
+
+  await ev(`window.__tree.copyInto('C:/demo/assets', ['C:/other/新文件.md'])`);
+  await new Promise((r) => setTimeout(r, 220));
+  ok('同名再拖一次不覆盖，自动生成 新文件-1.md', (await rows()).includes('新文件-1.md'), (await rows()).join(','));
+
+  await ev(`window.__copyError = { code: 'copy.into_self' }; 1`);
+  const failN = await ev(`window.__tree.copyInto('C:/demo/assets', ['C:/demo/assets/deep'])`);
+  const copyFailToast = await ev(`window.__calls.filter((c) => c[0] === 'toast').slice(-1)[0]`);
+  await ev(`window.__copyError = null; 1`);
+  ok('复制失败：返回 0 并提示翻译好的错误（不静默）',
+    failN === 0 && copyFailToast && copyFailToast[1] === '不能把文件夹复制到它自己里面', JSON.stringify(copyFailToast));
+
   // ---- 一个根都没有：给一个明显的入口 ----
   await ev(`window.__tree.setRoots([])`);
   await new Promise((r) => setTimeout(r, 140));

@@ -2244,6 +2244,81 @@ window.__run = async () => {
   ed.hideImgBox();
   has('隐藏后缩放框不可见', document.querySelector('.w-img-box').classList.contains('hidden'));
 
+  /* 35c. 点击图片 = 选中图片（2.2.18）：点完右键不能丢选择、Delete / Backspace 删图
+     以前点图片只弹缩放框，光标还留在上一次的位置 → 右键菜单里没有「图片」对齐组，
+     按 Delete 删的是别处的字（用户报「图片删除还有问题」「右键丢图片选择」）。 */
+  {
+    const SVG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Crect width='300' height='200' fill='%23ccc'/%3E%3C/svg%3E";
+    T.reset('甲\n\n![说明|300x200](a.png)\n\n乙');
+    const wimg = root.querySelector('img.w-img');
+    wimg.setAttribute('src', SVG);
+    await wimg.decode().catch(() => {});
+    root.scrollTop = 0;
+    const wr = wimg.getBoundingClientRect();
+    const down = (x, y, button = 0) => wimg.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, cancelable: true, button, clientX: x, clientY: y, pointerId: 5,
+    }));
+    T.caret(0, 0);                      // 点图前光标在别处（复现真实情形）
+    down(wr.left + wr.width / 2, wr.top + wr.height / 2);
+    has('点图片：选中态记在这张图上', ed.currentImage() === wimg);
+    has('点图片：光标落在图片所在块', ed.currentBlock() === wimg.closest('.w-block'));
+    has('点图片：缩放框仍显示', !document.querySelector('.w-img-box').classList.contains('hidden'));
+    has('点图片：对齐信息读得到（右键「图片」组的依据）', ed.currentImageAlign() === '');
+
+    /* 右键（button=2 的 pointerdown）：不改选区、不清选中态 —— 菜单弹出时
+       app.js 不再收缩放框，靠的就是这里保持 selImg */
+    down(wr.left + wr.width / 2, wr.top + wr.height / 2, 2);
+    has('右键图片后仍认得出这张图（不丢选择）', ed.currentImage() === wimg);
+    has('右键图片后缩放框还在', !document.querySelector('.w-img-box').classList.contains('hidden'));
+
+    const dv = new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true });
+    root.dispatchEvent(dv);
+    has('选中图片按 Delete：按键被接管', dv.defaultPrevented);
+    has('选中图片按 Delete：图被删掉', !root.querySelector('img.w-img'));
+    eq('独占一段的图片删掉后整块也消失', T.blocks().join(','), 'p=甲,p=乙');
+    T.undo();
+    has('撤销一步恢复被删的图片', !!root.querySelector('img.w-img'));
+  }
+  {
+    /* 图文混排：Backspace 只删图，前后文字都留着，光标留在删图的位置 */
+    const SVG2 = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='100'%3E%3Crect width='200' height='100' fill='%23ddd'/%3E%3C/svg%3E";
+    T.reset('前文 ![图](a.png) 后文');
+    const wimg = root.querySelector('img.w-img');
+    wimg.setAttribute('src', SVG2);
+    await wimg.decode().catch(() => {});
+    root.scrollTop = 0;
+    const wr = wimg.getBoundingClientRect();
+    T.caret(0, 0);
+    wimg.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, cancelable: true, button: 0,
+      clientX: wr.left + wr.width / 2, clientY: wr.top + wr.height / 2, pointerId: 6,
+    }));
+    has('图文混排：点图同样选中', ed.currentImage() === wimg);
+    T.key('Backspace');
+    has('图文混排按 Backspace 只删图片', !root.querySelector('img.w-img'));
+    has('图文混排删图后前后文字都还在', /前文\s+后文/.test(T.out()) && !/![\s\S]*\(/.test(T.out()), T.out());
+    has('图文混排删图后缩放框收起', document.querySelector('.w-img-box').classList.contains('hidden'));
+  }
+  {
+    /* 选中图片后点别处 / 开始打字：选中态收起，不会残留缩放框 */
+    const SVG3 = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150'%3E%3Crect width='150' height='150' fill='%23eee'/%3E%3C/svg%3E";
+    T.reset('![图](a.png)\n\n后面的字');
+    const wimg = root.querySelector('img.w-img');
+    wimg.setAttribute('src', SVG3);
+    await wimg.decode().catch(() => {});
+    root.scrollTop = 0;
+    const wr = wimg.getBoundingClientRect();
+    wimg.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, cancelable: true, button: 0,
+      clientX: wr.left + wr.width / 2, clientY: wr.top + wr.height / 2, pointerId: 7,
+    }));
+    has('再点图：选中', ed.currentImage() === wimg);
+    T.type('字');
+    has('选中图片后开始打字：选中态收起', ed.currentImage() !== wimg
+      && document.querySelector('.w-img-box').classList.contains('hidden'));
+    has('打的字落在图片后面（图还在）', !!root.querySelector('img.w-img') && /后|字/.test(T.out()), T.out());
+  }
+
   /* 35b. 子列表项里只有一张图片：图片后回车仍留在同一级续项。
      旧「空块」判据只看文字 —— 含图项被当成空项走 splitBlock 的退出分支
      `setIndent(ind-1)`，整项莫名升成父级。 */

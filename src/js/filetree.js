@@ -122,6 +122,10 @@ export class FileTree {
        上面写着同一句话）。所以和标签一样自己跟 pointer 走。 */
     this._drag = null;
     this.body.addEventListener('pointerdown', (ev) => this._dragDown(ev));
+    /* 外部拖入（资源管理器 → 树）的目标高亮：和内部拖动的 _drag.drop 分开存，
+       免得两套拖动先后发生时互相清错行 */
+    this._extDropDir = '';
+    this._extDropRow = null;
   }
 
   /** 第一个根 —— 只给「当前能不能搜」这类判断用，别拿它当唯一根 */
@@ -317,6 +321,9 @@ export class FileTree {
 
   async render() {
     const token = ++this.token;
+    /* 整棵树重画会换掉所有行：外部拖入的高亮引用指向的旧节点已经断开 */
+    this._extDropDir = '';
+    this._extDropRow = null;
     this.body.innerHTML = '';
     if (!this.roots.length) {
       this._emptyState();
@@ -820,6 +827,67 @@ export class FileTree {
     st.chip = null;
     st.esc = null;
     if (this._drag === st) this._drag = null;
+  }
+
+  /* ---------------- 外部拖入复制 ----------------
+     从资源管理器 / 桌面把文件拖进窗口时，Windows 上 Tauri 把拖放走原生通道
+     （页面收不到任何 HTML5 drag 事件），app.js 收到的是真实磁盘路径 + 物理坐标。
+     这里只回答「指针下面是哪个目标目录」并画高亮；复制由 copyInto 调后端完成。 */
+
+  /** 指针 (clientX, clientY) 落在哪个文件夹行上 → 该目录路径；不是树 / 不是目录行 → '' */
+  extDropDirAt(clientX, clientY) {
+    if (!this.roots.length) return '';
+    const el = document.elementFromPoint(clientX, clientY);
+    if (!el || !el.closest || !this.body.contains(el)) return '';
+    const row = el.closest('.ft-row.dir, .ft-root');
+    if (!row || !this.body.contains(row)) return '';
+    return row.dataset.path || '';
+  }
+
+  /** 拖动过程里按指针更新目标高亮（重复调用不重复改 DOM），返回目标目录；'' = 不在目录上 */
+  paintExtDrop(clientX, clientY) {
+    const dir = this.extDropDirAt(clientX, clientY);
+    if (this._extDropDir === dir) return dir;
+    if (this._extDropRow) this._extDropRow.classList.remove('ft-drop');
+    this._extDropDir = dir;
+    this._extDropRow = dir ? this._rowOf(dir) : null;
+    if (this._extDropRow) this._extDropRow.classList.add('ft-drop');
+    return dir;
+  }
+
+  clearExtDrop() {
+    if (this._extDropRow) this._extDropRow.classList.remove('ft-drop');
+    this._extDropDir = '';
+    this._extDropRow = null;
+  }
+
+  /**
+   * 把外部拖入的路径复制进 `destDir`（拖入 = 复制，源文件留着）。
+   * 成功后让用户看得见结果：目标目录没展开就展开，已展开只重读那一层；
+   * 重名由后端自动加 `-1` 后缀，复制失败的逐条交给 errText 翻。返回成功个数。
+   */
+  async copyInto(destDir, paths) {
+    const list = (paths || []).filter(Boolean);
+    if (!destDir || !list.length) return 0;
+    let ok = 0;
+    let lastErr = null;
+    for (const p of list) {
+      try {
+        await this.be.copyEntry(p, destDir);
+        ok++;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (ok) {
+      if (!this._rowOf(destDir)) await this.render();
+      else if (this.expanded.has(destDir)) await this._reloadDir(destDir);
+      else await this._expandRow(destDir);
+      const name = baseName(destDir) || destDir;
+      this.toast(tt('已复制 {n} 个文件到「{name}」', { n: ok, name }));
+    }
+    if (lastErr) this.toast(errText(lastErr));
+    return ok;
   }
 
   /**

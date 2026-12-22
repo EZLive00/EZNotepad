@@ -3604,6 +3604,129 @@ try {
       JSON.stringify(mutex));
   }
 
+  /* ---- 2.2.18：点击图片选中 / 右键不丢选择 / Delete 删图 + 文件树接收外部拖入（复制） ---- */
+  {
+    const SVG_URI = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22300%22%20height%3D%22160%22%3E%3Crect%20width%3D%22300%22%20height%3D%22160%22%20fill%3D%22%23ccc%22%2F%3E%3C%2Fsvg%3E";
+    await ev(`window.__snp.newTab('probe-img-sel.md', ${JSON.stringify(`保留\n\n![图](${SVG_URI})\n\n也保留\n`)}, null)`);
+    await ev(`window.__snp.commands.modeWysiwyg()`);
+    await sleep(900);
+    const ir = JSON.parse(await ev(`(() => {
+      const i = document.querySelector('.wysiwyg img.w-img');
+      if (!i) return JSON.stringify({ noImg: true });
+      const r = i.getBoundingClientRect();
+      return JSON.stringify({ x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), nw: i.naturalWidth, w: Math.round(r.width), h: Math.round(r.height) });
+    })()`));
+    const leftClickAt = async (x, y) => {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0 });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+    };
+    const rightClickAt = async (x, y) => {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0 });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'right', buttons: 2, clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'right', buttons: 0, clickCount: 1 });
+    };
+    await leftClickAt(ir.x, ir.y);
+    await sleep(240);
+    const picked = JSON.parse(await ev(`(() => {
+      const img = document.querySelector('.wysiwyg img.w-img');
+      const box = document.querySelector('.w-img-box');
+      const s = getSelection();
+      const n = s.anchorNode;
+      const blk = n && (n.nodeType === 1 ? n : n.parentElement) ? (n.nodeType === 1 ? n : n.parentElement).closest('.w-block') : null;
+      return JSON.stringify({
+        box: !!box && !box.classList.contains('hidden'),
+        onBlock: !!blk && !!img && blk.contains(img),
+        active: document.activeElement ? (document.activeElement.className || document.activeElement.tagName) : '',
+      });
+    })()`));
+    ok('真机：真实点击图片 → 缩放框出现、光标落在图片所在块',
+      ir.nw > 0 && picked.box && picked.onBlock, JSON.stringify({ ir, picked }));
+
+    await rightClickAt(ir.x, ir.y);
+    await sleep(320);
+    const menuImg = JSON.parse(await ev(`(() => {
+      const heads = [...document.querySelectorAll('.ctx-menu .ctx-head')].map((e) => e.textContent.trim());
+      const leads = [...document.querySelectorAll('.ctx-menu .ctx-lead')].map((e) => e.textContent.trim());
+      const box = document.querySelector('.w-img-box');
+      return JSON.stringify({
+        menus: document.querySelectorAll('.ctx-menu').length, heads, leads,
+        box: !!box && !box.classList.contains('hidden'),
+      });
+    })()`));
+    ok('真机：点击图片后右键 → 菜单带「图片」对齐组、缩放框仍在（不丢选择）',
+      menuImg.menus === 1 && menuImg.heads.includes('图片') && menuImg.leads.includes('对齐') && menuImg.box,
+      JSON.stringify(menuImg));
+    await ev(`document.querySelectorAll('.ctx-menu').forEach((m) => m.remove())`);
+    await sleep(140);
+
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46, nativeVirtualKeyCode: 46 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46, nativeVirtualKeyCode: 46 });
+    await sleep(380);
+    const deletedImg = JSON.parse(await ev(`JSON.stringify({
+      md: window.__snp.getActiveTab().content,
+      img: !!document.querySelector('.wysiwyg img.w-img'),
+    })`));
+    ok('真机：点击图片后按 Delete 删掉图片，前后文字不受影响',
+      !deletedImg.img && /保留/.test(deletedImg.md) && /也保留/.test(deletedImg.md) && !/!\[/.test(deletedImg.md),
+      JSON.stringify(deletedImg));
+  }
+  {
+    /* 文件树拖入 = 复制：后端 copy_entry 真可用 + 前端命中/高亮/copyInto 整链 */
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ez-probe-copy-'));
+    const destDir = path.join(tmpRoot, 'dest');
+    fs.mkdirSync(destDir);
+    const srcFile = path.join(tmpRoot, '拖入.md');
+    fs.writeFileSync(srcFile, '# 拖入测试\n');
+    const srcFile2 = path.join(tmpRoot, '第二条.md');
+    fs.writeFileSync(srcFile2, '2\n');
+    try {
+      const c1 = await invoke('copy_entry', { path: srcFile, destDir });
+      const c2 = await invoke('copy_entry', { path: srcFile, destDir });
+      ok('真机：copy_entry 复制文件且保留源',
+        typeof c1 === 'string' && c1.endsWith('拖入.md') && fs.existsSync(c1)
+          && fs.readFileSync(c1, 'utf8') === '# 拖入测试\n' && fs.existsSync(srcFile),
+        String(c1));
+      ok('真机：copy_entry 重名自动改名不覆盖',
+        typeof c2 === 'string' && c2.endsWith('拖入-1.md') && fs.existsSync(c2), String(c2));
+      const selfErr = await ev(`window.__TAURI_INTERNALS__.invoke('copy_entry', { path: ${JSON.stringify(destDir)}, destDir: ${JSON.stringify(destDir)} }).then((v) => JSON.stringify({ ok: true, v })).catch((e) => JSON.stringify({ ok: false, code: e && e.code, e: String(e) }))`);
+      const selfInfo = JSON.parse(selfErr);
+      ok('真机：copy_entry 拒绝把文件夹复制进自己', !selfInfo.ok && selfInfo.code === 'copy.into_self', selfErr);
+
+      await ev(`document.querySelector('[data-side="files"]').click()`);
+      await ev(`(async () => { await window.__snp.fileTree.addRoot(${JSON.stringify(tmpRoot)}); return 1; })()`);
+      await sleep(700);
+      const hit = JSON.parse(await ev(`(() => {
+        const tree = window.__snp.fileTree;
+        const row = [...document.querySelectorAll('.ft-row.dir')].find((r) => r.dataset.path === ${JSON.stringify(destDir)});
+        if (!row) return JSON.stringify({ noRow: true, rows: [...document.querySelectorAll('.ft-row')].map((r) => r.dataset.path) });
+        const r = row.getBoundingClientRect();
+        const x = Math.round(r.left + 40), y = Math.round(r.top + r.height / 2);
+        const dir = tree.paintExtDrop(x, y);
+        const marked = [...document.querySelectorAll('.ft-drop')].map((n) => n.dataset.path);
+        tree.clearExtDrop();
+        return JSON.stringify({ dir, marked, cleared: document.querySelectorAll('.ft-drop').length });
+      })()`));
+      ok('真机：文件树按坐标命中文件夹行并高亮，清除后高亮消失',
+        hit.dir === destDir && JSON.stringify(hit.marked) === JSON.stringify([destDir]) && hit.cleared === 0,
+        JSON.stringify(hit));
+
+      const copied = await ev(`window.__snp.fileTree.copyInto(${JSON.stringify(destDir)}, [${JSON.stringify(srcFile2)}])`);
+      await sleep(520);
+      const after = JSON.parse(await ev(`JSON.stringify({
+        rows: [...document.querySelectorAll('.ft-row')].map((r) => r.querySelector('.ft-name').textContent),
+        toast: [...document.querySelectorAll('#toasts .toast')].map((t) => t.textContent).pop() || '',
+      })`));
+      ok('真机：copyInto 复制进目标目录、自动展开并提示',
+        copied === 1 && after.rows.includes('第二条.md') && fs.existsSync(path.join(destDir, '第二条.md'))
+          && /已复制/.test(after.toast),
+        JSON.stringify({ copied, after }));
+    } finally {
+      await ev(`(async () => { try { await window.__snp.fileTree.removeRoot(${JSON.stringify(tmpRoot)}); } catch {} return 1; })()`).catch(() => {});
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  }
+
 } catch (e) {
   ok('探针执行完成', false, e.message);
 } finally {

@@ -1908,23 +1908,34 @@ try {
       return 1;
     })()`);
     await sleep(220);
+    /* 查找跳转是 smooth 滚动：先等它停稳，否则残留的动画会在关掉查找条后才继续走，
+       看起来像「关完又跳走了」（同 probe-app 里那次假红） */
+    for (let i = 0, prev = -1; i < 40; i++) {
+      const cur = Number(await ev(`Math.round(document.getElementById('wysiwyg').scrollTop)`));
+      if (cur === prev) break;
+      prev = cur;
+      await sleep(70);
+    }
+    await ev(`(() => { const w = document.getElementById('wysiwyg'); w.scrollTop = 200; return 1; })()`);
+    await sleep(80);
     const beforeClose = await ev(`(() => {
       const w = document.getElementById('wysiwyg');
-      const max = Math.max(0, w.scrollHeight - w.clientHeight);
-      const top = Math.min(Math.max(120, w.scrollTop), max);
-      w.scrollTop = top;
+      const top = w.scrollTop;
       document.getElementById('findInput').focus();
       return { top, real: w.scrollTop, active: document.activeElement?.id || '' };
     })()`);
+    await sleep(60);
+    const preCloseTop = await ev(`document.getElementById('wysiwyg').scrollTop`);
     await click('#findClose');
+    await sleep(220);
     const afterClose = await ev(`(() => {
       const w = document.getElementById('wysiwyg');
       return { top: w.scrollTop, hidden: document.getElementById('findbar').classList.contains('hidden') };
     })()`);
     ok('关闭查找条不把编辑区滚回顶部',
       beforeClose.top > 100 && beforeClose.active === 'findInput'
-      && afterClose.hidden && Math.abs(afterClose.top - beforeClose.top) <= 1,
-      JSON.stringify({ beforeClose, afterClose }));
+      && afterClose.hidden && Math.abs(afterClose.top - preCloseTop) <= 1,
+      JSON.stringify({ beforeClose, preCloseTop, afterClose }));
 
     /* 源码模式（CM6）同一条路：关闭查找条同样保住滚动位置 */
     await ev('window.__snp.commands.modeEdit()');
@@ -2021,6 +2032,123 @@ try {
     ok('所见即所得双击图片弹出灯箱，Esc 关闭',
       lb.open && /a\.png/.test(lb.src || '') && lb.closeBtn && lb.closed,
       JSON.stringify(lb));
+
+    /* 点击图片 = 选中它；右键菜单顶部要有「图片」对齐组，缩放框不能被菜单收掉
+       （2.2.18 用户报「图片点击后右键会丢失图片选择」） */
+    const SVG_IMG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='160'%3E%3Crect width='300' height='160' fill='%23ccc'/%3E%3C/svg%3E";
+    await openWys('img-ctx.md', '上段\n\n![图](a.png)\n\n下段\n');
+    const imgPick = await ev(`(async () => {
+      const img = document.querySelector('.wysiwyg img.w-img');
+      if (!img) return { err: 'no img' };
+      img.setAttribute('src', ${JSON.stringify(SVG_IMG)});
+      await img.decode().catch(() => {});
+      document.getElementById('wysiwyg').scrollTop = 0;
+      /* 点图前光标先放在第一段，复现真实情形（否则看不出光标有没有跟着图走） */
+      const first = document.querySelector('.wysiwyg .w-text');
+      const r0 = document.createRange(); r0.selectNodeContents(first); r0.collapse(false);
+      const s0 = getSelection(); s0.removeAllRanges(); s0.addRange(r0);
+      const r = img.getBoundingClientRect();
+      const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+      const pe = (button) => new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button, clientX: x, clientY: y, pointerId: 9 });
+      img.dispatchEvent(pe(0));
+      const box = document.querySelector('.w-img-box');
+      const sel = getSelection();
+      const node = sel.anchorNode;
+      const blk = (node && (node.nodeType === 1 ? node : node.parentElement)?.closest('.w-block')) || null;
+      const picked = { box: !!box && !box.classList.contains('hidden'), onImgBlock: !!blk && blk.contains(img) };
+      img.dispatchEvent(pe(2));
+      img.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+      return picked;
+    })()`);
+    const imgMenu = await ev(`(() => {
+      const m = document.querySelector('.ctx-menu');
+      const heads = [...document.querySelectorAll('.ctx-menu .ctx-head')].map((e) => e.textContent.trim());
+      const leads = [...document.querySelectorAll('.ctx-menu .ctx-lead')].map((e) => e.textContent.trim());
+      const box = document.querySelector('.w-img-box');
+      return {
+        open: !!m, heads, leads,
+        boxVisible: !!box && !box.classList.contains('hidden'),
+        floatHidden: document.getElementById('wysFloat').classList.contains('hidden'),
+      };
+    })()`);
+    ok('点击图片后右键：菜单顶部有「图片」对齐组，缩放框仍在（不丢图片选择）',
+      imgPick.box && imgPick.onImgBlock && imgMenu.open && imgMenu.heads.includes('图片')
+      && imgMenu.leads.includes('对齐') && imgMenu.boxVisible && imgMenu.floatHidden,
+      JSON.stringify({ imgPick, imgMenu }));
+
+    await ev(`(() => {
+      const b = [...document.querySelectorAll('.ctx-menu .ctx-item')]
+        .find((e) => e.querySelector('.ctx-label')?.textContent === '删除块');
+      if (b) b.click();
+      return 1;
+    })()`);
+    await sleep(160);
+    const afterCtxDel = await ev(`(() => ({
+      md: window.__snp.getActiveTab().content,
+      img: !!document.querySelector('.wysiwyg img.w-img'),
+    }))()`);
+    ok('右键「删除块」删的是图片所在块，上下段都还在',
+      !afterCtxDel.img && /上段/.test(afterCtxDel.md) && /下段/.test(afterCtxDel.md) && !/!\[/.test(afterCtxDel.md),
+      JSON.stringify(afterCtxDel));
+
+    /* 右键图片 → 点「居中」：菜单里的 pointerdown 不能把图片选中态清掉，命令要对这张图生效 */
+    await openWys('img-align.md', '上段\n\n![图](a.png)\n\n下段\n');
+    const alignRes = await ev(`(async () => {
+      const img = document.querySelector('.wysiwyg img.w-img');
+      if (!img) return { err: 'no img' };
+      img.setAttribute('src', ${JSON.stringify(SVG_IMG)});
+      await img.decode().catch(() => {});
+      document.getElementById('wysiwyg').scrollTop = 0;
+      const r = img.getBoundingClientRect();
+      const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+      img.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y, pointerId: 12 }));
+      img.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y, pointerId: 12 }));
+      img.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+      const btn = [...document.querySelectorAll('.ctx-menu .ctx-pill')]
+        .find((b) => (b.getAttribute('aria-label') || '') === '图片居中');
+      if (!btn) return { err: 'no btn' };
+      btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }));
+      btn.click();
+      await new Promise((r) => setTimeout(r, 80));
+      const box = document.querySelector('.w-img-box');
+      return {
+        md: window.__snp.getActiveTab().content,
+        align: img.dataset.align || '',
+        box: !!box && !box.classList.contains('hidden'),
+      };
+    })()`);
+    ok('右键图片点「居中」：命令对选中的图生效（居中对齐写进 md，缩放框仍跟随）',
+      alignRes.align === 'center' && /\|center\]\(a\.png\)/.test(alignRes.md || '') && alignRes.box,
+      JSON.stringify(alignRes));
+    await ev(`document.querySelectorAll('.ctx-menu').forEach(m => m.remove())`);
+
+    /* 点击图片后按 Delete：删的是图片本身，不会删到上一次光标处的文字 */
+    await openWys('img-del.md', '保留\n\n![删掉](a.png)\n\n也保留\n');
+    const imgArmed = await ev(`(async () => {
+      const img = document.querySelector('.wysiwyg img.w-img');
+      if (!img) return false;
+      img.setAttribute('src', ${JSON.stringify(SVG_IMG)});
+      await img.decode().catch(() => {});
+      document.getElementById('wysiwyg').scrollTop = 0;
+      const first = document.querySelector('.wysiwyg .w-text');
+      const r0 = document.createRange(); r0.selectNodeContents(first); r0.collapse(false);
+      const s0 = getSelection(); s0.removeAllRanges(); s0.addRange(r0);
+      const r = img.getBoundingClientRect();
+      img.dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles: true, cancelable: true, button: 0,
+        clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2), pointerId: 11,
+      }));
+      document.getElementById('wysiwyg').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+      return true;
+    })()`);
+    await sleep(160);
+    const afterKeyDel = await ev(`(() => ({
+      md: window.__snp.getActiveTab().content,
+      img: !!document.querySelector('.wysiwyg img.w-img'),
+    }))()`);
+    ok('点击图片后按 Delete：删的是图片，前后文字不受影响',
+      imgArmed && !afterKeyDel.img && /保留/.test(afterKeyDel.md) && /也保留/.test(afterKeyDel.md) && !/删掉/.test(afterKeyDel.md),
+      JSON.stringify(afterKeyDel));
   }
 
   // ---- 新建的空白文档绝不落进预览 ----

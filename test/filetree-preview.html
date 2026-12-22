@@ -90,6 +90,25 @@ const be = {
     calls.push(['delete', p]);
     for (const k of Object.keys(fs)) fs[k] = fs[k].filter((e) => e.path !== p);
   },
+  /* 外部拖入复制：和真后端同形 —— 源保留、重名自动加 -1，失败可注入 __copyError */
+  copyEntry: async (p, destDir) => {
+    calls.push(['copy', p, destDir]);
+    if (window.__copyError) throw window.__copyError;
+    const name = p.split('/').pop();
+    const list = (fs[destDir] = fs[destDir] || []);
+    let target = name;
+    if (list.some((e) => e.name === target)) {
+      const dot = name.lastIndexOf('.');
+      const stem = dot > 0 ? name.slice(0, dot) : name;
+      const ext = dot > 0 ? name.slice(dot) : '';
+      let i = 1;
+      while (list.some((e) => e.name === `${stem}-${i}${ext}`)) i++;
+      target = `${stem}-${i}${ext}`;
+    }
+    const np = `${destDir}/${target}`;
+    list.push({ name: target, path: np, is_dir: false, ext: (target.split('.').pop() || ''), size: 0, mtime: 0 });
+    return np;
+  },
   /* 拖动移动：和真后端同形 —— 成功回新路径，失败抛 { code } 对象 */
   moveEntry: async (p, destDir) => {
     calls.push(['move', p, destDir]);

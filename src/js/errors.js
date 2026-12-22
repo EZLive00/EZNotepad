@@ -29,6 +29,7 @@ export const ERR_TEXT = {
   'io.move': '移动失败：{detail}',
   'io.delete': '删除失败：{detail}',
   'io.copy': '复制图片失败：{detail}',
+  'io.copy_entry': '复制失败：{detail}',
   'io.write_image': '写入图片失败：{detail}',
 
   /* ---- 目录 ---- */
@@ -45,6 +46,8 @@ export const ERR_TEXT = {
   'entry.missing': '这个条目已经不存在了',
   'entry.no_parent': '找不到所在文件夹',
   'move.into_self': '不能把文件夹移动到它自己里面',
+  'copy.into_self': '不能把文件夹复制到它自己里面',
+  'copy.too_many': '同名文件过多，请更换文件名',
   'name.empty': '名字不能为空',
   'name.path_sep': '名字里不能带路径分隔符',
   'name.invalid_chars': '名字里有不允许的字符（< > : " | ? *）',

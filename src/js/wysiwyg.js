@@ -1517,6 +1517,11 @@ export class WysiwygEditor {
     /* 图片缩放手柄框：fixed 挂在 body 上的独立一层，跟着选中图片的矩形走 */
     this.imgBox = null;
     this.imgBoxImg = null;
+    /* 「选中的图片」= 点击图片到点别处之间这段状态。imgBoxImg 只给浮层定位用，
+       selImg 则让 currentImage() / 键盘删除都认它 —— 点图片时光标只是落在图后，
+       单纯看 DOM 选区在右键或删除时会找不回这张图（2.2.17 用户报「点完右键丢选择、
+       删除删错东西」）。二者同生共死（showImgBox / hideImgBox 一起设、一起清） */
+    this.selImg = null;
     this.resizing = false;
     /* Ctrl/⌘ + 点击链接：打开它。不按修饰键时仍然是「把光标放进去好改文字」 */
     this.openLink = opts.openLink || null;
@@ -1595,7 +1600,13 @@ export class WysiwygEditor {
        重铺掉时 syncGapHint() 自己会把它藏起来。 */
     root.addEventListener('scroll', () => { this._onVirtualScroll(); this.syncGapHint(); this.positionImgBox(); }, { passive: true });
     root.addEventListener('input', () => this.onInput());
-    root.addEventListener('keydown', (e) => { this.hideImgBox(); this.handleKey(e); });
+    root.addEventListener('keydown', (e) => {
+      /* 选中图片时 Delete / Backspace 删的是这张图（见 handleImageSelKey）；
+         其它键照旧先收起缩放框，再把键交给 handleKey */
+      if (this.handleImageSelKey(e)) return;
+      this.hideImgBox();
+      this.handleKey(e);
+    });
     /* 点中不可编辑的分割线后，WebView2 会把焦点交还 body（实测 pointerdown
        preventDefault + 保留折叠 Range 都拦不住），只挂在 root 上的 keydown
        收不到 Delete / Backspace。块选中态的按键在 document 捕获层接管，
@@ -1666,11 +1677,13 @@ export class WysiwygEditor {
       e.preventDefault();
       if (this.onImagePreview) this.onImagePreview(img);
     });
-    /* 点到别处就收起图片缩放框（手柄本身、图片本身除外；正在拖时不动） */
+    /* 点到别处就收起图片缩放框（手柄本身、图片本身、右键菜单里除外；正在拖时不动）。
+       菜单项虽然 mousedown 被 preventDefault 保住了选区，但 pointerdown 仍会先到这里 ——
+       不豁免 .ctx-menu 的话，点「图片 → 居中」那一下就把 selImg 清掉，命令报「请把光标放到图片上」 */
     document.addEventListener('pointerdown', (e) => {
       if (!this.imgBoxImg || this.resizing) return;
       const t = e.target;
-      if (t && t.closest && (t.closest('.w-img-box') || t.closest('img.w-img'))) return;
+      if (t && t.closest && (t.closest('.w-img-box') || t.closest('img.w-img') || t.closest('.ctx-menu'))) return;
       this.hideImgBox();
     }, true);
     window.addEventListener('resize', () => this.positionImgBox());
@@ -3072,6 +3085,9 @@ export class WysiwygEditor {
        时计时器被一路重置，正在打的字会和提示叠上好一阵。放在 composing 早退
        之前：输入法组字文本进 DOM 同样是 input 事件。 */
     this.syncEmptyHint();
+    /* 开始输入（含输入法）就不再是「选中图片」状态：缩放框收起，光标停在图后，
+       打出来的字正常落在图后面。resize 不走 input，拖手柄不会误清 */
+    if (this.selImg) this.hideImgBox();
     if (this.composing) return;
     this.normalize(true);   // 只扫光标附近，见 normalize 的说明
     if (this.applyBlockRule()) { this.renumber(); this.queueFlush(); return; }   // 接管 = 结构变化，全量重排一次
@@ -6137,6 +6153,9 @@ export class WysiwygEditor {
 
   /** 光标处 / 选中的图片；没有就返回 null（右键菜单据此决定摆不摆「图片」组） */
   currentImage() {
+    /* 先看图片选中态：点图之后光标只在图后面（不是落在图里），右键/对齐/删除
+       都靠它认出「现在选的是哪张图」 */
+    if (this.selImg && this.selImg.isConnected && this.root.contains(this.selImg)) return this.selImg;
     const sel = window.getSelection();
     if (!sel || !sel.rangeCount) return null;
     const range = sel.getRangeAt(0);
@@ -6184,6 +6203,8 @@ export class WysiwygEditor {
       img.style.marginLeft = '';
       img.style.marginRight = '';
     }
+    /* 对齐把图从行内挪成块（居中 / 右对齐外边距变了），缩放框跟着新位置走 */
+    if (this.selImg === img) this.positionImgBox();
     this.hCoalesce = false;
     this.flush();
     return true;
@@ -6473,6 +6494,7 @@ export class WysiwygEditor {
   showImgBox(img) {
     if (!img || !img.isConnected || !this.root.contains(img)) return;
     this.imgBoxImg = img;
+    this.selImg = img;
     const box = this.ensureImgBox();
     box.classList.remove('hidden');
     this.positionImgBox();
@@ -6480,6 +6502,7 @@ export class WysiwygEditor {
 
   hideImgBox() {
     this.imgBoxImg = null;
+    this.selImg = null;
     if (this.imgBox) this.imgBox.classList.add('hidden');
   }
 
@@ -6616,12 +6639,89 @@ export class WysiwygEditor {
     this.showImgBox(img);
     if (e.button !== 0) return;
     const r = img.getBoundingClientRect();
-    /* 右下角 14px 仍保留为快捷抓手（旧习惯直接拖），其余位置点击落光标；
-       调整大小以框上的 8 个拖拽点为主 */
+    /* 右下角 14px 还是快捷抓手（旧习惯直接拖），拖拽点以浮层上的 8 颗为主 */
     if (r.right - e.clientX <= 14 && r.bottom - e.clientY <= 14) {
       e.preventDefault();
       this.startImgResize(img, 'se', e.clientX, e.clientY);
+      return;
     }
+    /* 其余位置点击 = 选中这张图：光标落到图片后面（同块内）。没有这一步，
+       选区还留在上一次的光标处 —— 右键时菜单拿不到图片（对齐组消失），
+       按 Delete 删的是别处的字（2.2.17 用户报「图片删除还有问题」） */
+    this.selectImage(img);
+  }
+
+  /** 选中图片并把光标落在它后面（collapsed）。只动光标，不碰文档内容 */
+  selectImage(img) {
+    if (!img || !img.isConnected || !this.root.contains(img)) return false;
+    this.showImgBox(img);
+    if (document.activeElement !== this.root) this.root.focus({ preventScroll: true });
+    const parent = img.parentNode;
+    if (!parent) return true;
+    const range = document.createRange();
+    const after = img.nextSibling;
+    if (after && after.nodeType === 3) range.setStart(after, 0);
+    else if (parent.nodeType === 1) {
+      const idx = [...parent.childNodes].indexOf(img);
+      range.setStart(parent, Math.min(idx + 1, parent.childNodes.length));
+    } else {
+      range.setStartAfter(img);
+    }
+    range.collapse(true);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    this.lastBlock = img.closest ? img.closest('.w-block') : this.lastBlock;
+    return true;
+  }
+
+  /** 选中图片时的键盘：Delete / Backspace 删图。返回 true = 这次按键已处理 */
+  handleImageSelKey(e) {
+    const img = this.selImg;
+    if (!img || !img.isConnected || !this.root.contains(img)) return false;
+    if (e.isComposing || e.keyCode === 229) return false;
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.key !== 'Delete' && e.key !== 'Backspace') return false;
+    e.preventDefault();
+    this.removeImage(img);
+    return true;
+  }
+
+  /** 删除一张图片：独占一块就连块删（落点同 deleteBlock），图文混排只删图并
+      把光标留在原处。一次删除 = 一步撤销 */
+  removeImage(img = null) {
+    const target = img || this.currentImage();
+    if (!target || !target.isConnected || !this.root.contains(target)) return false;
+    const block = target.closest ? target.closest('.w-block') : null;
+    const parent = target.parentNode;
+    const idx = parent ? [...parent.childNodes].indexOf(target) : -1;
+    this.hideImgBox();
+    target.remove();
+    if (!block || !this.root.contains(block)) { this.flush(); return true; }
+    if (this.isEmptyBlock(block)) {
+      if (this.root.children.length > 1) { this.removeBlock(block); return true; }
+      this.placeCaretEnd(block);
+      this.hCoalesce = false;
+      this.flush();
+      return true;
+    }
+    if (parent && parent.isConnected) {
+      const r = document.createRange();
+      const after = parent.childNodes[idx];
+      const before = parent.childNodes[idx - 1];
+      if (after && after.nodeType === 3) r.setStart(after, 0);
+      else if (after) r.setStartBefore(after);
+      else if (before && before.nodeType === 3) r.setStart(before, before.nodeValue.length);
+      else r.setStart(parent, Math.min(Math.max(idx, 0), parent.childNodes.length));
+      r.collapse(true);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+    this.renumber();
+    this.hCoalesce = false;
+    this.flush();
+    return true;
   }
 
   /** 三击列表项 = 选中这一项的整行正文。

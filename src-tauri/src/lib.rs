@@ -346,6 +346,50 @@ fn move_entry(path: String, dest_dir: String) -> Result<String, AppError> {
     }
 }
 
+/// 把外部拖进来的条目（文件或文件夹）复制到目标目录下（名字不变），返回新路径。
+///
+/// 和 `move_entry` 只差「源留不留着」：文件树拖入文件走的就是它，语义等于
+/// 资源管理器里 Ctrl+拖（复制而不是移动）。重名不覆盖，自动加 `-1`、`-2`
+/// 后缀 —— 拖一个已有文件进来多半是「想要另一份」，直接报「已存在」还要
+/// 用户回资源管理器改名再拖一次（同 `copy_image_to_assets` 的取舍）。
+#[tauri::command]
+fn copy_entry(path: String, dest_dir: String) -> Result<String, AppError> {
+    let src = PathBuf::from(&path);
+    if !src.exists() {
+        return Err(AppError::new("entry.missing"));
+    }
+    let dest = PathBuf::from(&dest_dir);
+    if !dest.is_dir() {
+        return Err(AppError::new("dir.missing"));
+    }
+    /* 文件夹不能装进它自己或它的子孙里（复制也会无限递归） */
+    if src.is_dir() && (same_path(&src, &dest) || is_inside(&dest, &src)) {
+        return Err(AppError::new("copy.into_self"));
+    }
+    let name = src
+        .file_name()
+        .ok_or_else(|| AppError::new("entry.no_parent"))?
+        .to_string_lossy()
+        .to_string();
+    /* 拆主名 / 扩展名：`.gitignore`、`README` 这类没有主名或没有扩展名的都当整名。
+       目录同样按最后一个点拆（`v1.2` 会变 `v1.2-1` 而不是 `v1-1.2`），与用户预期一致 */
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() && !e.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (name.clone(), String::new()),
+    };
+    let mut target = dest.join(&name);
+    let mut i = 1;
+    while target.exists() {
+        target = dest.join(format!("{stem}-{i}{ext}"));
+        i += 1;
+        if i > 999 {
+            return Err(AppError::new("copy.too_many"));
+        }
+    }
+    copy_tree(&src, &target).map_err(|e| AppError::detail("io.copy_entry", e))?;
+    Ok(target.to_string_lossy().to_string())
+}
+
 #[cfg(target_os = "windows")]
 fn delete_file_impl(p: &Path) -> Result<(), AppError> {
     use std::os::windows::ffi::OsStrExt;
@@ -2054,6 +2098,7 @@ pub fn run() {
             create_entry,
             rename_entry,
             move_entry,
+            copy_entry,
             delete_entry,
             initial_files,
             initial_folders,
@@ -2268,6 +2313,60 @@ mod tests {
         assert!(np.ends_with(&format!("r{stamp}.md")));
         assert!(!Path::new(&p).exists());
         fs::remove_file(&np).unwrap();
+    }
+
+    #[test]
+    fn copy_entry_keeps_source_and_renames_duplicates() {
+        let base = std::env::temp_dir().join(format!(
+            "ez-snp-copy-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let dest = base.join("dest");
+        fs::create_dir_all(&dest).unwrap();
+        let src = create_entry(base.to_string_lossy().to_string(), "a.md".into(), false).unwrap();
+        fs::write(&src, b"hello").unwrap();
+
+        // 第一次复制：源还在、目标多一份内容相同
+        let c1 = copy_entry(src.clone(), dest.to_string_lossy().to_string()).unwrap();
+        assert_eq!(c1, dest.join("a.md").to_string_lossy());
+        assert_eq!(fs::read_to_string(&c1).unwrap(), "hello");
+        assert_eq!(fs::read_to_string(&src).unwrap(), "hello");
+
+        // 重名：不覆盖，自动 `a-1.md`
+        fs::write(&c1, b"old").unwrap();
+        let c2 = copy_entry(src.clone(), dest.to_string_lossy().to_string()).unwrap();
+        assert_eq!(c2, dest.join("a-1.md").to_string_lossy());
+        assert_eq!(fs::read_to_string(&c1).unwrap(), "old");
+        assert_eq!(fs::read_to_string(&c2).unwrap(), "hello");
+
+        // 无扩展名 / 点开头的名字也按整名复制
+        let plain = base.join("README");
+        fs::write(&plain, b"r").unwrap();
+        let cp = copy_entry(plain.to_string_lossy().to_string(), dest.to_string_lossy().to_string()).unwrap();
+        assert_eq!(cp, dest.join("README").to_string_lossy());
+
+        // 目录：递归复制整个子树，源不动
+        let sub = base.join("sub");
+        fs::create_dir_all(sub.join("inner")).unwrap();
+        fs::write(sub.join("inner").join("x.txt"), b"x").unwrap();
+        let cd = copy_entry(sub.to_string_lossy().to_string(), dest.to_string_lossy().to_string()).unwrap();
+        assert_eq!(fs::read_to_string(Path::new(&cd).join("inner").join("x.txt")).unwrap(), "x");
+        assert!(sub.join("inner").join("x.txt").is_file());
+
+        // 文件夹不能复制进自己或自己的子文件夹
+        let err = copy_entry(sub.to_string_lossy().to_string(), sub.to_string_lossy().to_string()).unwrap_err();
+        assert_eq!(err.code, "copy.into_self");
+        let err = copy_entry(sub.to_string_lossy().to_string(), sub.join("inner").to_string_lossy().to_string()).unwrap_err();
+        assert_eq!(err.code, "copy.into_self");
+
+        // 目标目录不存在
+        let err = copy_entry(src.clone(), base.join("nope").to_string_lossy().to_string()).unwrap_err();
+        assert_eq!(err.code, "dir.missing");
+
+        fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

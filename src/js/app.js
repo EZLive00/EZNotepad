@@ -4326,18 +4326,40 @@ async function insertImageFromPath(p) {
 /** 拖入提示：原生通道下 WebView2 不再把外部拖放转成 HTML5 事件，页面收不到
     dragover —— 没有这层提示，用户拖到窗口上只会看到光标变成「禁止」，以为不支持 */
 let dropHintEl = null;
-function showDropHint(paths) {
+/** 文件树拖入目标（文件夹 / 根）的显示名：去掉尾部分隔符取最后一段；盘符根用原文 */
+function dropDirName(dir) {
+  const t = String(dir || '').replace(/[\\/]+$/, '');
+  return t.split(/[\\/]/).pop() || String(dir || '');
+}
+/** 外部拖入的落点：`treeDir` 非空表示松手会复制进这个文件夹（而不是插图片/开文档） */
+function showDropHint(paths, treeDir) {
   if (!dropHintEl) {
     dropHintEl = document.createElement('div');
     dropHintEl.className = 'drop-hint hidden';
     dropHintEl.appendChild(document.createElement('div')).className = 'drop-hint-box';
     document.body.appendChild(dropHintEl);
   }
-  const imgs = (paths || []).filter((p) => be.isImagePath(p));
-  const all = (paths || []).length;
-  const txt = all && imgs.length === all ? tt('松手插入图片') : tt('松手打开文件');
+  let txt;
+  if (treeDir) txt = tt('松手复制到「{name}」', { name: dropDirName(treeDir) });
+  else {
+    const imgs = (paths || []).filter((p) => be.isImagePath(p));
+    const all = (paths || []).length;
+    txt = all && imgs.length === all ? tt('松手插入图片') : tt('松手打开文件');
+  }
   dropHintEl.firstChild.textContent = txt;
   dropHintEl.classList.remove('hidden');
+}
+/** 原生拖放事件的 position 是「相对 webview 客户区的物理像素」（wry: ScreenToClient），
+    DOM 坐标是 CSS 像素 —— 125%/150% 缩放下就是两倍关系，要除以 devicePixelRatio。
+    拿不到 position（旧平台 / 老接口）返回 null，退回原来的整窗行为 */
+function dragCssPoint(payload) {
+  const pos = payload && payload.position;
+  if (!pos) return null;
+  const x = Array.isArray(pos) ? pos[0] : pos.x;
+  const y = Array.isArray(pos) ? pos[1] : pos.y;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const dpr = window.devicePixelRatio || 1;
+  return { x: x / dpr, y: y / dpr };
 }
 function hideDropHint() {
   if (dropHintEl) dropHintEl.classList.add('hidden');
@@ -4393,12 +4415,36 @@ function setupDrop() {
   });
 
   import('../vendor/api/webview.js').then(({ getCurrentWebview }) => {
+    /* 拖到文件树的文件夹行上 = 复制进那个目录（源文件不动）；其它位置仍是
+       「图片进 assets/、文档打开、文件夹加进侧栏」的老分流 */
+    let dragPaths = [];
+    const treeDirAt = (p) => {
+      const pt = dragCssPoint(p);
+      return pt ? tree.extDropDirAt(pt.x, pt.y) : '';
+    };
+    const hover = (p) => {
+      const pt = dragCssPoint(p);
+      const dir = pt ? tree.paintExtDrop(pt.x, pt.y) : '';
+      if (!pt || !dir) tree.clearExtDrop();
+      showDropHint(dragPaths, dir);
+      return dir;
+    };
     getCurrentWebview().onDragDropEvent((ev) => {
       const p = ev.payload || {};
-      if (p.type === 'enter') { showDropHint(p.paths); return; }
-      if (p.type === 'over') return;
-      hideDropHint();                       // leave 和 drop 都要收掉提示
-      if (p.type === 'drop') dropPaths(p.paths);
+      if (p.type === 'enter') {
+        dragPaths = p.paths || [];
+        hover(p);
+        return;
+      }
+      if (p.type === 'over') { hover(p); return; }
+      const dropDir = p.type === 'drop' ? treeDirAt(p) : '';
+      tree.clearExtDrop();
+      hideDropHint();                       // leave 和 drop 都要收掉提示与高亮
+      if (p.type === 'drop') {
+        const list = p.paths || dragPaths;
+        if (dropDir) tree.copyInto(dropDir, list);
+        else dropPaths(list);
+      }
     });
   }).catch(() => {});
 }
@@ -6105,12 +6151,14 @@ function setupWysFloat() {
   el.wysiwyg.addEventListener('scroll', () => bar.classList.add('hidden'), { passive: true });
   window.addEventListener('resize', () => bar.classList.add('hidden'));
   window.addEventListener('blur', () => bar.classList.add('hidden'));
-  /* 任何右键菜单弹出（含标签、文件树、预览面的菜单）：选区格式条、块面板、
-     图片缩放框立刻让位，保证同一时刻只有一张浮层菜单。 */
+  /* 任何右键菜单弹出（含标签、文件树、预览面的菜单）：选区格式条、块面板
+     立刻让位，保证同一时刻只有一张浮层菜单。
+     ⛔ 别在这里收图片缩放框：右键点在图片上时它必须留着（选中态不能因为开菜单就丢，
+     菜单顶上的「图片」对齐组也靠它）；右键点在别处时，wysiwyg 的 document 捕获
+     pointerdown 已经先把框收掉了（见 wysiwyg.js 里那条「点到别处就收起」）。 */
   document.addEventListener('ez-menu-open', () => {
     bar.classList.add('hidden');
     if (blockMenuOpen()) closeBlockMenu();
-    wys.hideImgBox();
   });
 }
 

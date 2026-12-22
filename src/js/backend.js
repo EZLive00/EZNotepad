@@ -148,6 +148,8 @@ export const createEntry = (parent, name, dir) => invoke('create_entry', { paren
 export const renameEntry = (path, newName) => invoke('rename_entry', { path, newName });
 /** 移动到另一个目录（名字不变）→ 新路径。文件树里拖动走的是它 */
 export const moveEntry = (path, destDir) => invoke('move_entry', { path, destDir });
+/** 复制到另一个目录（名字不变，重名自动加 -1/-2）→ 新路径。文件树接收外部拖入走它 */
+export const copyEntry = (path, destDir) => invoke('copy_entry', { path, destDir });
 export const deleteEntry = (path) => invoke('delete_entry', { path });
 
 /** 启动参数里带的文件（双击 .md 打开时由系统传进来） */
