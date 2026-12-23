@@ -4572,12 +4572,12 @@ function changeEncoding() {
   const t = activeTab();
   if (!t) return;
   const box = document.createElement('div');
-  box.innerHTML = `<div class="dlg-text">${tt('当前编码：')}<b>${t.encoding}</b>${t.bom ? tt('（含 BOM）') : ''}</div>
+  box.innerHTML = `<div class="enc-now"><span>${tt('当前编码：')}</span><b>${t.encoding}</b>${t.bom ? `<em>${tt('（含 BOM）')}</em>` : ''}</div>
     <div class="dlg-label">${tt('以其它编码重新解读当前文件')}</div>
-    <div class="dlg-row">${['UTF-8', 'GBK', 'UTF-16LE'].map((e) => `<button class="mini" data-reopen="${e}" ${t.path ? '' : 'disabled'}>${tt('按 {enc} 重新打开', { enc: e })}</button>`).join('')}</div>
+    <div class="enc-opts">${['UTF-8', 'GBK', 'UTF-16LE'].map((e) => `<button class="mini" data-reopen="${e}" ${t.path ? '' : 'disabled'}>${tt('按 {enc} 重新打开', { enc: e })}</button>`).join('')}</div>
     <div class="dlg-label">${tt('保存时使用编码')}</div>
-    <div class="dlg-row">${['UTF-8', 'GBK', 'UTF-16LE'].map((e) => `<button class="mini${e === t.encoding ? ' primary' : ''}" data-saveenc="${e}">${e}</button>`).join('')}</div>
-    <label class="chk" style="margin-top:14px;display:flex"><input type="checkbox" id="bomChk" ${t.bom ? 'checked' : ''}> ${tt('保存时写入 BOM')}</label>`;
+    <div class="enc-opts enc-save">${['UTF-8', 'GBK', 'UTF-16LE'].map((e) => `<button class="mini${e === t.encoding ? ' primary' : ''}" data-saveenc="${e}">${e}</button>`).join('')}</div>
+    <label class="enc-bom"><input type="checkbox" id="bomChk" ${t.bom ? 'checked' : ''}> ${tt('保存时写入 BOM')}</label>`;
   dialog({ title: tt('文件编码'), body: box, buttons: [{ id: 'cancel', label: tt('关闭') }] });
   setTimeout(() => {
     $('dlgBody').querySelectorAll('[data-saveenc]').forEach((b) => {

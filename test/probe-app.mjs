@@ -3670,6 +3670,60 @@ try {
     ok('真机：点击图片后按 Delete 删掉图片，前后文字不受影响',
       !deletedImg.img && /保留/.test(deletedImg.md) && /也保留/.test(deletedImg.md) && !/!\[/.test(deletedImg.md),
       JSON.stringify(deletedImg));
+
+    /* 2.2.19：光标停在图片后（没有点图选中态）按真实退格键：删图不删前文 */
+    await ev(`window.__snp.newTab('probe-img-bs.md', ${JSON.stringify(`保留\n\n![图](${SVG_URI})\n\n也保留\n`)}, null)`);
+    await ev(`window.__snp.commands.modeWysiwyg()`);
+    await sleep(900);
+    await ev(`(() => {
+      const img = document.querySelector('.wysiwyg img.w-img');
+      const host = img.parentNode;
+      const r = document.createRange();
+      r.setStart(host, [...host.childNodes].indexOf(img) + 1);
+      r.collapse(true);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      return 1;
+    })()`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, nativeVirtualKeyCode: 8 });
+    await sleep(380);
+    const bsImg = JSON.parse(await ev(`JSON.stringify({
+      md: window.__snp.getActiveTab().content,
+      img: !!document.querySelector('.wysiwyg img.w-img'),
+    })`));
+    ok('真机：光标在图片后按退格删掉图片，前面那段原样保留',
+      !bsImg.img && /保留/.test(bsImg.md) && /也保留/.test(bsImg.md) && !/!\[/.test(bsImg.md),
+      JSON.stringify(bsImg));
+
+    /* 2.2.19：文件编码面板排版（标题与选项间有留白、按钮不溢出） */
+    await ev(`window.__snp.commands.encoding(); 0`);
+    await sleep(260);
+    const encPanel = JSON.parse(await ev(`(() => {
+      const body = document.getElementById('dlgBody');
+      const modal = document.querySelector('#dlgOverlay .modal').getBoundingClientRect();
+      const now = body.querySelector('.enc-now');
+      const labels = [...body.querySelectorAll('.dlg-label')];
+      const rows = [...body.querySelectorAll('.enc-opts')];
+      const bom = body.querySelector('.enc-bom');
+      const gap = (a, b) => Math.round(b.getBoundingClientRect().top - a.getBoundingClientRect().bottom);
+      const overflow = [...body.querySelectorAll('.enc-opts .mini')].some((b) => {
+        const r = b.getBoundingClientRect();
+        return r.left < modal.left - 0.5 || r.right > modal.right + 0.5;
+      });
+      return JSON.stringify({
+        now: !!now, labels: labels.length, rows: rows.length, bom: !!bom,
+        gapLabel0: labels[0] && rows[0] ? gap(labels[0], rows[0]) : 0,
+        gapBeforeLabel1: rows[0] && labels[1] ? gap(rows[0], labels[1]) : 0,
+        gapBom: rows[1] && bom ? gap(rows[1], bom) : 0,
+        overflow,
+      });
+    })()`));
+    ok('真机：文件编码面板有摘要与分组留白、按钮不溢出',
+      encPanel.now && encPanel.labels === 2 && encPanel.rows === 2 && encPanel.bom
+      && encPanel.gapLabel0 >= 4 && encPanel.gapBeforeLabel1 >= 12 && encPanel.gapBom >= 8 && !encPanel.overflow,
+      JSON.stringify(encPanel));
+    await ev(`document.getElementById('dlgClose').click(); 0`);
+    await sleep(120);
   }
   {
     /* 文件树拖入 = 复制：后端 copy_entry 真可用 + 前端命中/高亮/copyInto 整链 */

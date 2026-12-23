@@ -2300,6 +2300,60 @@ window.__run = async () => {
     has('图文混排删图后缩放框收起', document.querySelector('.w-img-box').classList.contains('hidden'));
   }
   {
+    /* 2.2.19：光标停在图片后 / 前（没有点图产生的 selImg）按退格 / Delete 删图。
+       旧实现：图片块 textContent 为空 → isCaretAtStart 为真 → 退格走 mergeBack 把
+       图片块并进上一块（用户报「删除了图片前的内容」）；图文混排时浏览器默认退格
+       跳过图片去删前一个字。 */
+    const setCaret = (node, off) => {
+      root.focus();
+      const r = document.createRange();
+      r.setStart(node, off); r.collapse(true);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    };
+    const keyEv = (k) => {
+      const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true });
+      root.dispatchEvent(ev);
+      return ev;
+    };
+
+    T.reset('甲\n\n![图](a.png)\n\n乙');
+    let img = root.querySelector('img.w-img');
+    setCaret(img.parentNode, [...img.parentNode.childNodes].indexOf(img) + 1);
+    let ev = keyEv('Backspace');
+    has('光标在图后按退格：按键被接管', ev.defaultPrevented);
+    has('光标在图后按退格：图片被删掉', !root.querySelector('img.w-img'));
+    eq('独占一段的图片删掉后整块消失、前后段都在', T.blocks().join(','), 'p=甲,p=乙');
+
+    T.reset('前文![图](a.png)后文');
+    img = root.querySelector('img.w-img');
+    setCaret(img.nextSibling, 0);          // 光标停在图后文字的开头
+    ev = keyEv('Backspace');
+    has('图后文字开头按退格：接管并删图', ev.defaultPrevented && !root.querySelector('img.w-img'));
+    eq('图后文字开头按退格：前后文字都保留', T.out(), '前文后文');
+
+    T.reset('前文![图](a.png)');
+    img = root.querySelector('img.w-img');
+    setCaret(img.parentNode, [...img.parentNode.childNodes].indexOf(img) + 1);
+    ev = keyEv('Backspace');
+    has('行尾图后按退格：删图不删前文',
+      ev.defaultPrevented && !root.querySelector('img.w-img') && /前文/.test(T.out()), T.out());
+
+    T.reset('![图](a.png)后文');
+    img = root.querySelector('img.w-img');
+    setCaret(img.parentNode, 0);           // 光标停在图片前
+    ev = keyEv('Delete');
+    has('图前按 Delete：删图不删后文',
+      ev.defaultPrevented && !root.querySelector('img.w-img') && /后文/.test(T.out()), T.out());
+
+    /* 反例：光标在文字中间，退格照常删字，不能误删图 */
+    T.reset('前文![图](a.png)后文');
+    img = root.querySelector('img.w-img');
+    setCaret(img.nextSibling, 1);
+    ev = keyEv('Backspace');
+    has('图后文字中间按退格：不接管也不删图',
+      !ev.defaultPrevented && !!root.querySelector('img.w-img'));
+  }
+  {
     /* 选中图片后点别处 / 开始打字：选中态收起，不会残留缩放框 */
     const SVG3 = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150'%3E%3Crect width='150' height='150' fill='%23eee'/%3E%3C/svg%3E";
     T.reset('![图](a.png)\n\n后面的字');

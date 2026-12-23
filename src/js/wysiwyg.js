@@ -4172,6 +4172,47 @@ export class WysiwygEditor {
     this.flush();
   }
 
+  /**
+   * 光标紧挨着的那张图片（dir = -1 前一张、dir = 1 后一张），没有返回 null。
+   * 只认同一个块正文里的 `img.w-img`：空文本节点跳过、包在 `<a>` / 行内标签里
+   * 的图片往里走一层；遇到有字的文本节点 / `<br>` 就停 —— 那才是紧挨着的东西。
+   */
+  imageBesideCaret(block, dir) {
+    const sel = window.getSelection();
+    if (!sel.rangeCount || !sel.isCollapsed) return null;
+    const host = textEl(block);
+    if (!host) return null;
+    const r = sel.getRangeAt(0);
+    const c = r.startContainer;
+    if (!host.contains(c)) return null;
+    let node;
+    if (c.nodeType === 3) {
+      if (dir < 0) {
+        if (r.startOffset > 0) return null;
+        node = c.previousSibling;
+      } else {
+        if (r.startOffset < c.nodeValue.length) return null;
+        node = c.nextSibling;
+      }
+    } else {
+      const kids = c.childNodes || [];
+      node = dir < 0 ? kids[r.startOffset - 1] : kids[r.startOffset];
+    }
+    for (;;) {
+      while (node && node.nodeType === 3 && node.nodeValue === '') {
+        node = dir < 0 ? node.previousSibling : node.nextSibling;
+      }
+      if (!node) return null;
+      if (node.nodeType === 1) {
+        if (node.tagName === 'IMG' && node.classList.contains('w-img')) return node;
+        if (node.tagName === 'BR') return null;
+        node = dir < 0 ? node.lastChild : node.firstChild;
+        continue;
+      }
+      return null;
+    }
+  }
+
   handleBackspace(e, block, cell) {
     const sel = window.getSelection();
     if (!sel.isCollapsed) return;      // 有选区：交给浏览器删
@@ -4191,6 +4232,12 @@ export class WysiwygEditor {
       return;
     }
     if (type === 'table') return;
+    /* 光标紧挨着图片（图后 / 图前）：退格 / Delete 删的是这张图。
+       浏览器的默认退格对图片并不按「一个原子」处理：光标在图片后时它会跳过
+       图片去删前面的文字、甚至把图片所在的空块并进上一块（用户报「光标在图片后
+       按退格，删掉了图片前的内容」）。所以紧贴图片的退格/删除必须自己接管。 */
+    const imgBefore = this.imageBesideCaret(block, -1);
+    if (imgBefore) { e.preventDefault(); this.removeImage(imgBefore); return; }
     if (!this.isCaretAtStart(block)) return;
 
     if (type === 'li') {
@@ -4296,6 +4343,9 @@ export class WysiwygEditor {
     const sel = window.getSelection();
     if (!sel.isCollapsed || cell || !block) return;
     if (block.dataset.type === 'code' || block.dataset.type === 'table') return;
+    /* 光标紧挨着图片前：Delete 同样删这张图（与退格删图对称） */
+    const imgAfter = this.imageBesideCaret(block, 1);
+    if (imgAfter) { e.preventDefault(); this.removeImage(imgAfter); return; }
     if (!this.isCaretAtEnd(block)) return;
     const next = block.nextElementSibling;
     if (!next) return;

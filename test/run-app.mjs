@@ -2149,6 +2149,66 @@ try {
     ok('点击图片后按 Delete：删的是图片，前后文字不受影响',
       imgArmed && !afterKeyDel.img && /保留/.test(afterKeyDel.md) && /也保留/.test(afterKeyDel.md) && !/删掉/.test(afterKeyDel.md),
       JSON.stringify(afterKeyDel));
+
+    /* 2.2.19：光标停在图片后（不是点图产生的选中态）按 Backspace：删的是图，
+       不是图片前的内容。旧实现图片块 textContent 为空 → isCaretAtStart 为真 →
+       退格把整块并进上一段（用户报「删除了图片前的内容」）。 */
+    await openWys('img-bs.md', '保留\n\n![删掉](a.png)\n\n也保留\n');
+    const imgCaretBs = await ev(`(() => {
+      const img = document.querySelector('.wysiwyg img.w-img');
+      if (!img) return false;
+      const host = img.parentNode;
+      const r = document.createRange();
+      r.setStart(host, [...host.childNodes].indexOf(img) + 1);
+      r.collapse(true);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      const ev = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true });
+      document.getElementById('wysiwyg').dispatchEvent(ev);
+      return ev.defaultPrevented;
+    })()`);
+    await sleep(160);
+    const afterCaretBs = await ev(`(() => ({
+      md: window.__snp.getActiveTab().content,
+      img: !!document.querySelector('.wysiwyg img.w-img'),
+    }))()`);
+    ok('光标在图片后按 Backspace：删掉的是图片，前面那段原样保留',
+      imgCaretBs && !afterCaretBs.img && /保留/.test(afterCaretBs.md) && /也保留/.test(afterCaretBs.md)
+      && !/删掉/.test(afterCaretBs.md) && !/!\[/.test(afterCaretBs.md),
+      JSON.stringify(afterCaretBs));
+
+    /* 文件编码面板：两组选项各有小标题与间距，按钮不溢出对话框（2.2.19 用户报拥挤） */
+    await ev(`window.__snp.commands.encoding(); 0`);
+    await sleep(140);
+    const encLayout = await ev(`(() => {
+      const body = document.getElementById('dlgBody');
+      const modal = document.querySelector('#dlgOverlay .modal').getBoundingClientRect();
+      const now = body.querySelector('.enc-now');
+      const labels = [...body.querySelectorAll('.dlg-label')];
+      const rows = [...body.querySelectorAll('.enc-opts')];
+      const bom = body.querySelector('.enc-bom');
+      const gapAfter = (a, b) => Math.round(b.getBoundingClientRect().top - a.getBoundingClientRect().bottom);
+      const overflow = [...body.querySelectorAll('.enc-opts .mini')].some((b) => {
+        const r = b.getBoundingClientRect();
+        return r.left < modal.left - 0.5 || r.right > modal.right + 0.5;
+      });
+      const overlaps = labels.some((l, i) => rows[i] && gapAfter(l, rows[i]) < 4);
+      return {
+        now: !!now, labels: labels.length, rows: rows.length, bom: !!bom,
+        labelMarginTop: parseFloat(getComputedStyle(labels[0] || body).marginTop) || 0,
+        gapLabel0: rows[0] && labels[0] ? gapAfter(labels[0], rows[0]) : 0,
+        gapBeforeLabel1: rows[0] && labels[1] ? gapAfter(rows[0], labels[1]) : 0,
+        gapBom: rows[1] && bom ? gapAfter(rows[1], bom) : 0,
+        overflow, overlaps,
+      };
+    })()`);
+    ok('文件编码面板：当前编码摘要 + 两组带标题选项 + BOM 勾选，组间留白不拥挤',
+      encLayout.now && encLayout.labels === 2 && encLayout.rows === 2 && encLayout.bom
+      && encLayout.labelMarginTop >= 12 && encLayout.gapLabel0 >= 4
+      && encLayout.gapBeforeLabel1 >= 12 && encLayout.gapBom >= 8
+      && !encLayout.overflow && !encLayout.overlaps,
+      JSON.stringify(encLayout));
+    await ev(`document.getElementById('dlgClose').click(); 0`);
+    await sleep(80);
   }
 
   // ---- 新建的空白文档绝不落进预览 ----

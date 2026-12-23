@@ -2407,6 +2407,26 @@ body.resizing-v { cursor: row-resize; user-select: none; }
 .dlg-row { display: flex; align-items: center; gap: 8px; }
 .dlg-row .dlg-input { width: 64px; margin: 0; text-align: center; }
 .dlg-row span { font-size: var(--fs-1); color: var(--fg-soft); }
+/* 文件编码对话框：当前编码一条浅坑摘要 + 两组带小标题的选项 + BOM 勾选。
+   原来 dlg-label 没有任何样式，标题与上一行按钮贴在一起，整块挤成一坨 */
+.enc-now {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px;
+  padding: 9px 12px; border-radius: var(--r-2); background: var(--bg-well);
+  font-size: var(--fs-1); color: var(--fg-soft);
+}
+.enc-now b { font-size: var(--fs-3); font-weight: 600; color: var(--fg); }
+.enc-now em { font-style: normal; color: var(--fg-faint); }
+.dlg-label { margin: 18px 0 8px; padding-left: 2px; font-size: var(--fs-1); font-weight: 600; color: var(--fg-faint); }
+.enc-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.enc-opts .mini { height: 30px; padding: 0 12px; }
+.enc-opts .mini:disabled { opacity: .42; cursor: default; }
+.enc-save { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.enc-save .mini { width: 100%; }
+.enc-bom {
+  display: flex; align-items: center; gap: 8px; margin-top: 12px;
+  font-size: var(--fs-2); color: var(--fg); cursor: pointer; user-select: none;
+}
+.enc-bom input { margin: 0; flex: none; }
 
 /* 历史版本列表：一行一个版本，右侧两个动作。
    时间与大小同一行左右分开，扫一眼就能找到「刚才那版」 */
